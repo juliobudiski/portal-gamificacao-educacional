@@ -54,42 +54,73 @@ def prune_medals_command():
 
 def auto_upgrade_contact_schema(app):
     """
-    Garante que as colunas 'status' e 'access_code' existam na tabela 'contact_messages'.
-    Executado de forma segura e não destrutiva no startup (PostgreSQL e SQLite).
+    Garante que colunas e tabelas críticas adicionadas após o deploy inicial existam no banco.
+    Executado de forma segura, idempotente e não destrutiva no startup (PostgreSQL e SQLite).
     """
     with app.app_context():
         try:
             from sqlalchemy import inspect, text
+            from app.models import ContactMessage, TeacherAccessCode, ExperimentParticipantPin
+
             inspector = inspect(db.engine)
-            
-            # Se a tabela ainda não existir, cria-a
-            if not inspector.has_table('contact_messages'):
-                from app.models import ContactMessage
-                ContactMessage.__table__.create(db.engine, checkfirst=True)
-                print("✅ [DB AUTO-MIGRATE] Tabela contact_messages criada com sucesso.")
-                return
 
-            columns = [c['name'] for c in inspector.get_columns('contact_messages')]
-            with db.engine.connect() as conn:
-                if 'status' not in columns:
-                    print("⚠️ [DB AUTO-MIGRATE] Adicionando coluna 'status' em contact_messages...")
-                    conn.execute(text("ALTER TABLE contact_messages ADD COLUMN status VARCHAR(50) DEFAULT 'Pendente' NOT NULL;"))
-                    conn.commit()
-                    print("✅ [DB AUTO-MIGRATE] Coluna 'status' adicionada com sucesso.")
-                
-                if 'access_code' not in columns:
-                    print("⚠️ [DB AUTO-MIGRATE] Adicionando coluna 'access_code' em contact_messages...")
-                    conn.execute(text("ALTER TABLE contact_messages ADD COLUMN access_code VARCHAR(100);"))
-                    conn.commit()
-                    print("✅ [DB AUTO-MIGRATE] Coluna 'access_code' adicionada com sucesso.")
+            # 1. Tabela contact_messages + colunas status/access_code
+            try:
+                if not inspector.has_table('contact_messages'):
+                    ContactMessage.__table__.create(db.engine, checkfirst=True)
+                    print("✅ [DB AUTO-MIGRATE] Tabela contact_messages criada com sucesso.")
+                else:
+                    columns = [c['name'] for c in inspector.get_columns('contact_messages')]
+                    with db.engine.connect() as conn:
+                        if 'status' not in columns:
+                            print("⚠️ [DB AUTO-MIGRATE] Adicionando coluna 'status' em contact_messages...")
+                            conn.execute(text("ALTER TABLE contact_messages ADD COLUMN status VARCHAR(50) DEFAULT 'Pendente' NOT NULL;"))
+                            conn.commit()
+                            print("✅ [DB AUTO-MIGRATE] Coluna 'status' adicionada com sucesso.")
+                        if 'access_code' not in columns:
+                            print("⚠️ [DB AUTO-MIGRATE] Adicionando coluna 'access_code' em contact_messages...")
+                            conn.execute(text("ALTER TABLE contact_messages ADD COLUMN access_code VARCHAR(100);"))
+                            conn.commit()
+                            print("✅ [DB AUTO-MIGRATE] Coluna 'access_code' adicionada com sucesso.")
+            except Exception as e:
+                print(f"⚠️ [DB AUTO-MIGRATE] Aviso em contact_messages: {e}")
 
-                # Migração defensiva: coluna 'status' na tabela 'user'
-                user_columns = [c['name'] for c in inspector.get_columns('user')]
-                if 'status' not in user_columns:
-                    print("⚠️ [DB AUTO-MIGRATE] Adicionando coluna 'status' em user...")
-                    conn.execute(text("ALTER TABLE \"user\" ADD COLUMN status VARCHAR(20) DEFAULT 'ACTIVE' NOT NULL;"))
-                    conn.commit()
-                    print("✅ [DB AUTO-MIGRATE] Coluna 'status' adicionada na tabela user com sucesso.")
+            # 2. Coluna 'status' na tabela 'user'
+            try:
+                if inspector.has_table('user'):
+                    user_columns = [c['name'] for c in inspector.get_columns('user')]
+                    if 'status' not in user_columns:
+                        print("⚠️ [DB AUTO-MIGRATE] Adicionando coluna 'status' em user...")
+                        with db.engine.connect() as conn:
+                            conn.execute(text("ALTER TABLE \"user\" ADD COLUMN status VARCHAR(20) DEFAULT 'ACTIVE' NOT NULL;"))
+                            conn.commit()
+                        print("✅ [DB AUTO-MIGRATE] Coluna 'status' adicionada na tabela user com sucesso.")
+            except Exception as e:
+                print(f"⚠️ [DB AUTO-MIGRATE] Aviso em user: {e}")
+
+            # 3. Tabela teacher_access_codes + coluna 'name'
+            try:
+                if not inspector.has_table('teacher_access_codes'):
+                    TeacherAccessCode.__table__.create(db.engine, checkfirst=True)
+                    print("✅ [DB AUTO-MIGRATE] Tabela teacher_access_codes criada com sucesso.")
+                else:
+                    code_columns = [c['name'] for c in inspector.get_columns('teacher_access_codes')]
+                    if 'name' not in code_columns:
+                        print("⚠️ [DB AUTO-MIGRATE] Adicionando coluna 'name' em teacher_access_codes...")
+                        with db.engine.connect() as conn:
+                            conn.execute(text("ALTER TABLE teacher_access_codes ADD COLUMN name VARCHAR(100);"))
+                            conn.commit()
+                        print("✅ [DB AUTO-MIGRATE] Coluna 'name' adicionada em teacher_access_codes com sucesso.")
+            except Exception as e:
+                print(f"⚠️ [DB AUTO-MIGRATE] Aviso em teacher_access_codes: {e}")
+
+            # 4. Tabela experiment_participant_pins (Experimento Piloto)
+            try:
+                if not inspector.has_table('experiment_participant_pins'):
+                    ExperimentParticipantPin.__table__.create(db.engine, checkfirst=True)
+                    print("✅ [DB AUTO-MIGRATE] Tabela experiment_participant_pins criada com sucesso.")
+            except Exception as e:
+                print(f"⚠️ [DB AUTO-MIGRATE] Aviso em experiment_participant_pins: {e}")
         except Exception as e:
             print(f"⚠️ [DB AUTO-MIGRATE] Aviso ao sincronizar schema: {e}")
 

@@ -12,9 +12,10 @@ from io import StringIO
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from werkzeug.security import generate_password_hash
 from ..models import db, User, Activity, EventLog, Purchase, ActivityProgress, ContactMessage, StudentResponse, RouletteWin, SlotWin, ForumTopic, ForumPost, Class, Enrollment
-from sqlalchemy import func, case, cast, Numeric
+from sqlalchemy import func, case
 from datetime import datetime, timedelta
-from collections import Counter
+from collections import Counter, defaultdict
+import math
 import requests
 import os
 import secrets
@@ -23,6 +24,18 @@ from ..services.admin_service import AdminService
 from ..utils.email_sender import send_teacher_code_email
 
 admin_bp = Blueprint('admin', __name__)
+
+
+def _safe_float(value):
+    """Converte valor JSON arbitrário para float finito ou retorna None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        num = float(value)
+        return num if math.isfinite(num) else None
+    except (TypeError, ValueError):
+        return None
+
 
 # Função auxiliar para verificar se o usuário é admin
 def check_admin():
@@ -134,28 +147,34 @@ def get_all_activities():
     if not check_admin():
         return jsonify({"message": "Acesso não autorizado"}), 403
 
-    # Subconsulta para calcular o tempo médio de engajamento por atividade
-    engagement_subquery = db.session.query(
-        EventLog.activity_id,
-        func.avg(cast(EventLog.details['duration_seconds'].astext, Numeric)).label('avg_duration')
+    duration_sums = defaultdict(float)
+    duration_counts = defaultdict(int)
+    duration_logs = db.session.query(
+        EventLog.activity_id, EventLog.details
     ).filter(
         EventLog.action == 'view_duration',
-        EventLog.activity_id.isnot(None),
-        EventLog.details['duration_seconds'].isnot(None)
-    ).group_by(EventLog.activity_id).subquery()
+        EventLog.activity_id.isnot(None)
+    ).all()
+
+    for act_id, details in duration_logs:
+        if not isinstance(details, dict):
+            continue
+        dur = _safe_float(details.get('duration_seconds'))
+        if dur is not None:
+            duration_sums[act_id] += dur
+            duration_counts[act_id] += 1
 
     activities_with_professors = db.session.query(
-        Activity, User.name.label('professor_name'), engagement_subquery.c.avg_duration
-    ).join(User, User.id == Activity.professor_id
-    ).outerjoin(engagement_subquery, engagement_subquery.c.activity_id == Activity.id).all()
-    
+        Activity, User.name.label('professor_name')
+    ).outerjoin(User, User.id == Activity.professor_id).all()
+
     activities_list = []
-    for activity, professor_name, avg_duration in activities_with_professors:
+    for activity, professor_name in activities_with_professors:
         act_dict = activity.to_dict()
-        act_dict['professor_name'] = professor_name
-        # Convertendo a duração média para formato legível
-        if avg_duration is not None:
-            # Converter para minutos e segundos
+        act_dict['professor_name'] = professor_name or act_dict.get('professor_name') or 'Desconhecido'
+        cnt = duration_counts.get(activity.id, 0)
+        if cnt > 0:
+            avg_duration = duration_sums[activity.id] / cnt
             minutes = int(avg_duration // 60)
             seconds = int(avg_duration % 60)
             act_dict['average_engagement_time'] = f"{minutes}m {seconds}s"
@@ -489,51 +508,50 @@ def get_creation_steps_analytics():
         '8': 'Regras e Compartilhamento'
     }
 
-    # Consulta para tempo médio por etapa
-    step_duration_data = db.session.query(
-        EventLog.details['step'].astext.label('step'),
-        func.avg(cast(EventLog.details['duration_seconds'].astext, Numeric)).label('avg_duration'),
-        func.count(EventLog.id).label('event_count')
+    step_logs = db.session.query(
+        EventLog.action, EventLog.details
     ).filter(
-        EventLog.action == 'step_view_duration',
-        EventLog.details['duration_seconds'].isnot(None),
-        EventLog.details['step'].isnot(None)
-    ).group_by(
-        EventLog.details['step'].astext
+        EventLog.action.in_(['step_view_duration', 'form_abandoned', 'help_button_click'])
     ).all()
 
-    # Consulta para abandonos por etapa
-    step_abandon_data = db.session.query(
-        EventLog.details['last_step'].astext.label('step'),
-        func.count(EventLog.id).label('abandon_count')
-    ).filter(
-        EventLog.action == 'form_abandoned',
-        EventLog.details['last_step'].isnot(None)
-    ).group_by(
-        EventLog.details['last_step'].astext
-    ).all()
+    duration_sums = defaultdict(float)
+    duration_counts = defaultdict(int)
+    abandon_dict = defaultdict(int)
+    help_dict = defaultdict(int)
 
-    # Consulta para cliques de ajuda por etapa
-    help_clicks_data = db.session.query(
-        EventLog.details['step'].astext.label('step'),
-        func.count(EventLog.id).label('help_count')
-    ).filter(
-        EventLog.action == 'help_button_click',
-        EventLog.details['step'].isnot(None)
-    ).group_by(
-        EventLog.details['step'].astext
-    ).all()
+    for action, details in step_logs:
+        if not isinstance(details, dict):
+            continue
+        if action == 'step_view_duration':
+            step = details.get('step')
+            dur = _safe_float(details.get('duration_seconds'))
+            if step is not None and dur is not None:
+                step_key = str(step)
+                duration_sums[step_key] += dur
+                duration_counts[step_key] += 1
+        elif action == 'form_abandoned':
+            step = details.get('last_step')
+            if step is not None:
+                abandon_dict[str(step)] += 1
+        elif action == 'help_button_click':
+            step = details.get('step')
+            if step is not None:
+                help_dict[str(step)] += 1
 
     # Transformar os resultados em dicionários
-    duration_dict = {str(row.step): {'avg_duration': float(row.avg_duration or 0), 'event_count': row.event_count} for row in step_duration_data}
-    abandon_dict = {str(row.step): row.abandon_count or 0 for row in step_abandon_data}
-    help_dict = {str(row.step): row.help_count or 0 for row in help_clicks_data}
+    duration_dict = {
+        step_key: {
+            'avg_duration': float(duration_sums[step_key] / duration_counts[step_key]),
+            'event_count': duration_counts[step_key]
+        }
+        for step_key in duration_counts
+    }
 
     # Juntar todos os steps que aparecem em qualquer consulta
     all_steps = set(duration_dict.keys()) | set(abandon_dict.keys()) | set(help_dict.keys())
-    
-    # Ordenar os steps numericamente
-    sorted_steps = sorted(all_steps, key=lambda x: int(x))
+
+    # Ordenar os steps numericamente quando inteiros (e lexicograficamente caso contrário)
+    sorted_steps = sorted(all_steps, key=lambda x: (0, int(x)) if str(x).isdigit() else (1, str(x)))
     
     # Construir o resultado apenas com steps que têm dados
     result = []
@@ -582,15 +600,24 @@ def get_student_engagement_data():
     top_store_items = [{'name': row[0], 'count': row[1]} for row in top_store_items_results]
 
     # 3. Gráfico: Atividades com Maior Engajamento (Duração)
-    most_engaging_activities_results = db.session.query(
-        Activity.title,
-        func.sum(cast(EventLog.details['duration_seconds'].astext, Numeric))
+    activity_duration_logs = db.session.query(
+        Activity.title, EventLog.details
     ).join(Activity, Activity.id == EventLog.activity_id).filter(
-        EventLog.action == 'step_view_duration',
-        EventLog.details['duration_seconds'].isnot(None)
-    ).group_by(Activity.title).order_by(func.sum(cast(EventLog.details['duration_seconds'].astext, Numeric)).desc()).limit(10).all()
-    
-    most_engaging_activities = [{'title': row[0], 'total_seconds': float(row[1] or 0)} for row in most_engaging_activities_results]
+        EventLog.action == 'step_view_duration'
+    ).all()
+
+    engaging_totals = defaultdict(float)
+    for title, details in activity_duration_logs:
+        if not isinstance(details, dict):
+            continue
+        dur = _safe_float(details.get('duration_seconds'))
+        if dur is not None:
+            engaging_totals[title] += dur
+
+    most_engaging_activities = [
+        {'title': title, 'total_seconds': float(total)}
+        for title, total in sorted(engaging_totals.items(), key=lambda item: item[1], reverse=True)[:10]
+    ]
 
     # 4. KPIs: Saúde da Economia Interna (CORRIGIDO)
     coins_balance = db.session.query(func.sum(ActivityProgress.coins)).scalar() or 0
