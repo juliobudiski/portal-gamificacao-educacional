@@ -19,7 +19,7 @@ def update_user_location_data(user, lat, lon):
 
     try:
         # User-Agent é OBRIGATÓRIO para o Nominatim não dar erro 403/Timeout
-        headers = {'User-Agent': 'GameficaEdu/1.0 (seu_email@dominio.com)'}
+        headers = {'User-Agent': 'GamificaEdu-PhD-Research/2.1 (contato@gamificaedu.com.br)'}
         geo_url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat}&lon={lon}"
         
         response = requests.get(geo_url, headers=headers, timeout=5)

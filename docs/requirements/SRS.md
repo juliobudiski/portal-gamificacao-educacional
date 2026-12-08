@@ -159,6 +159,20 @@ O GamificaEdu provê:
 - **Saídas:** Artigo ou resposta de FAQ renderizado em 3 colunas com destaque de trechos relevantes, links acionáveis para fluxos da plataforma e confirmação de voto registrado.
 - **Prioridade:** Importante (Should Have).
 
+### [RF-17] Gestão Administrativa de PINs Experimentais Pseudonimizados e Códigos Institucionais Diretos
+- **Descrição:** O console administrativo deve prover uma aba dedicada (`/admin/experimento-pins`) para geração, listagem, reinicialização e revogação de PINs experimentais individuais de 6 dígitos (`XXX-XXX`) vinculados à Matriz 3×3 do piloto de Doutorado, bem como emissão direta de códigos institucionais de professores (`PROF-XXXX-XXXX`) por Nome e E-mail sem depender de solicitações prévias no formulário de contato, mantendo o Mapa de Acessos resiliente por estratégia cache-first.
+- **Entradas:** Dados do participante/docente (nome, e-mail, identificador `P0`–`P6`, estrato, 1ª condição, cenário `A`/`B`, flag de envio de e-mail) e coordenadas geográficas persistidas.
+- **Processamento:** Geração criptográfica de códigos únicos (`secrets`), sanitização de entradas, segregação estrita entre payloads administrativos e payloads públicos pseudonimizados (LGPD), disparo de e-mail com Circuit Breaker e resolução cache-first de geolocalização sem descarte em falhas externas.
+- **Saídas:** PIN `XXX-XXX` ou código `PROF-XXXX-XXXX` persistido e auditado em `EventLog`, além de tabela e mapa geoespacial íntegros no console administrativo.
+- **Prioridade:** Essencial (Must Have).
+
+### [RF-18] Sandbox LLM Controlada por PIN (Condição B) e Isolamento Experimental do MDC (Condição A)
+- **Descrição:** O sistema deve disponibilizar uma Sandbox web pública (`/experimento/sandbox`) autenticada exclusivamente por PIN individual (`XXX-XXX`), com layout *split-screen* integrando o modelo oficial `gpt-4o` (`temperature=0.7`), Prompt Inicial pré-carregado no Turno 1, teto estrito de 4 turnos, avaliação discreta por resposta (`👍/👎`), telemetria server-side automática e formulário padronizado do Apêndice E + *Decision Log*. Na Condição A, o sistema deve isolar o Wizard nas Etapas 1–5 bloqueando o Assistente de IA da Etapa 6 em contas em `experiment_mode` e registrando snapshots de recomendação/conflitos do MDC.
+- **Entradas:** PIN `XXX-XXX`, prompts de turno (até 4), votos discretos, eventos de cópia/cola, artefato de 6 seções e *Decision Log*; flag `experiment_mode` por docente.
+- **Processamento:** Token stateless `X-Sandbox-Token` (`itsdangerous`), adaptador REST OpenAI com captura de `system_fingerprint`, `tokens`, `latency_ms` e `thinking_time_ms`, exportação CSV/JSON sanitizada contra Formula Injection, e bloqueio HTTP 403 em `/api/content_editor/orchestrate` durante a Condição A.
+- **Saídas:** Transcrição completa auditável, artefato submetido e bloqueio efetivo da IA na Etapa 6 durante a Condição A.
+- **Prioridade:** Essencial (Must Have).
+
 ---
 
 ## 4. Requisitos Não-Funcionais (RNF) — ISO/IEC 25010

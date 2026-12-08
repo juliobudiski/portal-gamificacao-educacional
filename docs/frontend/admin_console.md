@@ -21,6 +21,7 @@ graph LR
     Admin --> Logs[LogExplorerPage - Auditoria EventLog & CSV]
     Admin --> Map[LocationMapPage - Mapa Geoespacial Leaflet]
     Admin --> Messages[ContactMessagesPage - Mensagens de Contato]
+    Admin --> Pins[ExperimentPinsPage - Experimento e PINs]
 ```
 
 ---
@@ -72,3 +73,12 @@ graph LR
 ### 2.7 Mensagens de Contato (`ContactMessagesPage.jsx`)
 - **Rota:** `/admin/messages`
 - **Funcionamento:** Caixa de entrada de feedbacks, sugestões e pedidos de suporte submetidos através do formulário público `/contact`. Permite marcar mensagens como lidas ou respondidas.
+
+### 2.8 Experimento Piloto, PINs Sandbox & Códigos Diretos (`ExperimentPinsPage.jsx`)
+- **Rota:** `/admin/experimento-pins`
+- **Funcionamento:** Central administrativa com duas abas:
+  - **PINs do Experimento (`XXX-XXX`):** Geração de PINs individuais de 6 dígitos com presets da Matriz 3×3 (`P0`–`P6`), vinculação a estrato e cenário (`A` / `B`), cópia do link direto (`/experimento/sandbox?pin=XXX-XXX`), inspeção completa da transcrição `GPT-4o` + artefato do Apêndice E + *Decision Log*, exportação sanitizada (`CSV`/`JSON`) e ações de ciclo de vida (`Resetar`, `Revogar`, `Excluir`), com pseudonimização LGPD (`ADR-025`, `ADR-026`).
+  - **Códigos Diretos de Professor (`PROF-XXXX-XXXX`):** Emissão imediata de chave institucional por Nome e E-mail sem depender do fluxo de `/contact`.
+  - **Modo Piloto (Condição A) em `UserManagementPage.jsx`:** Toggle por conta docente (`experiment_mode`) que bloqueia a IA generativa do Passo 6 no Wizard e isola o experimento no MDC.
+
+

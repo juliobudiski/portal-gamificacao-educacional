@@ -4,10 +4,11 @@ import {
     FaPlus, FaTrash, FaPen, FaToggleOn, FaToggleOff,
     FaRoute, FaCity, FaMagic, FaRobot, FaCheckDouble, FaExclamationTriangle
 } from 'react-icons/fa';
-import { getThemeAssets, BOARD_THEMES, decorationSpawnPoints } from '../../components/activity/GameBoardConfig';
+import { getThemeAssets, BOARD_THEMES } from '../../components/activity/GameBoardConfig';
 import AIConfigModal from '../activity/AIConfigModal';
 import { useTutorial } from '../../context/TutorialContext';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 
 /**
  * @component GameBoardEditor
@@ -32,6 +33,11 @@ function GameBoardEditor({ gamificationDesign = {}, setActivityData, onEditConte
     const [isAIModalOpen, setIsAIModalOpen] = useState(false);
     const { startTour, stopTour } = useTutorial();
     const { showToast } = useToast();
+    const { user } = useAuth();
+    const isExperimentConditionA = Boolean(
+        user?.onboarding_status?.experiment_mode ||
+        (typeof window !== 'undefined' && sessionStorage.getItem('EXPERIMENT_CONDITION_A') === 'true')
+    );
 
     useEffect(() => {
         // Se o modal abriu, inicia o tour específico da IA
@@ -229,24 +235,26 @@ function GameBoardEditor({ gamificationDesign = {}, setActivityData, onEditConte
             <div className="absolute -top-40 -right-40 w-96 h-96 bg-accent-teal/10 rounded-full blur-3xl pointer-events-none"></div>
             <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-accent-purple/10 rounded-full blur-3xl pointer-events-none"></div>
 
-            <AIConfigModal
-                isOpen={isAIModalOpen}
-                onClose={() => setIsAIModalOpen(false)}
-                onSuccess={handleAIContentApplied}
-                activityId={activityId}
-                contextData={{
-                    title: fullActivityData?.title || "Nova Atividade",
-                    description: fullActivityData?.description || "Sem descrição",
-                    area_knowledge: fullActivityData?.areaKnowledge || "Geral",
-                    player_profile: fullActivityData?.playerProfile?.selectedProfiles?.join(", ") || "Geral",
-                    ai_preset: {
-                        ...(fullActivityData?.ai_preset || fullActivityData?.gamificationDesign?.ai_preset || {}),
-                        narrativeGoal: (fullActivityData?.ai_preset?.narrativeGoal) ||
-                            (fullActivityData?.gameElements?.narrativeContent) || ""
-                    }
-                }}
-                structure={gamificationDesign.progression_path || []}
-            />
+            {!isExperimentConditionA && (
+                <AIConfigModal
+                    isOpen={isAIModalOpen}
+                    onClose={() => setIsAIModalOpen(false)}
+                    onSuccess={handleAIContentApplied}
+                    activityId={activityId}
+                    contextData={{
+                        title: fullActivityData?.title || "Nova Atividade",
+                        description: fullActivityData?.description || "Sem descrição",
+                        area_knowledge: fullActivityData?.areaKnowledge || "Geral",
+                        player_profile: fullActivityData?.playerProfile?.selectedProfiles?.join(", ") || "Geral",
+                        ai_preset: {
+                            ...(fullActivityData?.ai_preset || fullActivityData?.gamificationDesign?.ai_preset || {}),
+                            narrativeGoal: (fullActivityData?.ai_preset?.narrativeGoal) ||
+                                (fullActivityData?.gameElements?.narrativeContent) || ""
+                        }
+                    }}
+                    structure={gamificationDesign.progression_path || []}
+                />
+            )}
 
             {/* --- CABEÇALHO COM SELETOR DE TEMA --- */}
             <div className="relative p-6 md:p-8 border-b border-white/10 bg-gradient-to-r from-primary-bg/90 via-secondary-bg/80 to-primary-bg/90 backdrop-blur-md flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 z-10">
@@ -255,7 +263,10 @@ function GameBoardEditor({ gamificationDesign = {}, setActivityData, onEditConte
                         Editor do Tabuleiro
                     </h3>
                     <p className="text-sm text-secondary-text leading-relaxed max-w-xl font-medium">
-                        Construa a jornada. Use a IA para conectar a história, mas lembre-se de <strong className="text-primary-text">validar o conteúdo</strong>.
+                        {isExperimentConditionA
+                            ? 'Modo Experimento (Condição A): construa a trilha manualmente sem IA generativa.'
+                            : <>Construa a jornada. Use a IA para conectar a história, mas lembre-se de <strong className="text-primary-text">validar o conteúdo</strong>.</>
+                        }
                     </p>
                 </div>
 
@@ -282,7 +293,7 @@ function GameBoardEditor({ gamificationDesign = {}, setActivityData, onEditConte
                             <FaRoute className="mr-3 text-accent-teal drop-shadow-[0_0_8px_rgba(20,184,166,0.5)] text-2xl" /> Trilha de Progressão
                         </h4>
 
-                        {(gamificationDesign.progression_path?.length > 1) && (
+                        {!isExperimentConditionA && (gamificationDesign.progression_path?.length > 1) && (
                             <button id="tour-editor-ai-assist"
                                 onClick={() => setIsAIModalOpen(true)}
                                 className="relative overflow-hidden flex items-center gap-2 text-xs font-bold bg-gradient-to-r from-accent-purple to-purple-600 text-white px-5 py-3 rounded-xl shadow-[0_4px_20px_rgba(157,78,221,0.5)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_8px_25px_rgba(157,78,221,0.6)] group"

@@ -68,6 +68,7 @@ class User(db.Model):
             'institution_name': self.institution_name,
             'discipline': self.discipline,
             'profile_picture': self.profile_picture,
+            'onboarding_status': self.onboarding_status or {},
             'location': {
                 'city': self.cached_city,
                 'state': self.cached_state,
@@ -740,6 +741,7 @@ class TeacherAccessCode(db.Model):
     __tablename__ = 'teacher_access_codes'
 
     id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=True)
     email = db.Column(db.String(120), index=True, nullable=False)
     code = db.Column(db.String(100), unique=True, nullable=False)
     is_used = db.Column(db.Boolean, default=False, nullable=False)
@@ -749,13 +751,82 @@ class TeacherAccessCode(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
+            'name': self.name,
             'email': self.email,
             'code': self.code,
             'is_used': self.is_used,
             'used_at': self.used_at.isoformat() if self.used_at else None,
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
-    
+
+
+class ExperimentParticipantPin(db.Model):
+    """
+    PIN individual pseudonimizado (XXX-XXX) para acesso à Sandbox LLM controlada
+    no experimento piloto de Doutorado (CAAE nº 95975526.9.0000.0104).
+    """
+    __tablename__ = 'experiment_participant_pins'
+
+    id = db.Column(db.Integer, primary_key=True)
+    pin = db.Column(db.String(10), unique=True, index=True, nullable=False)
+    participant_code = db.Column(db.String(30), index=True, nullable=False)
+    stratum = db.Column(db.String(40), nullable=True)
+    name = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(120), index=True, nullable=False)
+    llm_scenario = db.Column(db.String(5), nullable=False, default='A')
+    portal_scenario = db.Column(db.String(5), nullable=False, default='B')
+    first_condition = db.Column(db.String(20), nullable=False, default='PORTAL')
+    max_turns = db.Column(db.Integer, nullable=False, default=4)
+    turns_used = db.Column(db.Integer, nullable=False, default=0)
+    status = db.Column(db.String(20), nullable=False, default='ACTIVE')
+    email_sent = db.Column(db.Boolean, nullable=False, default=False)
+    session_data = db.Column(JSONB, nullable=True, default=dict)
+    created_at = db.Column(db.DateTime, default=db.func.current_timestamp())
+    first_accessed_at = db.Column(db.DateTime, nullable=True)
+    completed_at = db.Column(db.DateTime, nullable=True)
+
+    def to_admin_dict(self, include_session=False):
+        sdata = self.session_data or {}
+        turns = sdata.get('turns') or []
+        ups = sum(1 for t in turns if t.get('rating') == 'up')
+        downs = sum(1 for t in turns if t.get('rating') == 'down')
+        payload = {
+            'id': self.id,
+            'pin': self.pin,
+            'participant_code': self.participant_code,
+            'stratum': self.stratum,
+            'name': self.name,
+            'email': self.email,
+            'llm_scenario': self.llm_scenario,
+            'portal_scenario': self.portal_scenario,
+            'first_condition': self.first_condition,
+            'max_turns': self.max_turns,
+            'turns_used': self.turns_used,
+            'status': self.status,
+            'email_sent': self.email_sent,
+            'has_session_data': bool(self.session_data),
+            'artifact_submitted': bool(sdata.get('artifact_submitted')),
+            'feedback_summary': {'up': ups, 'down': downs},
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'first_accessed_at': self.first_accessed_at.isoformat() if self.first_accessed_at else None,
+            'completed_at': self.completed_at.isoformat() if self.completed_at else None
+        }
+        if include_session:
+            payload['session_data'] = sdata
+        return payload
+
+    def to_public_session_dict(self):
+        """Payload pseudonimizado LGPD: omite explicitamente name e email."""
+        return {
+            'pin': self.pin,
+            'participant_code': self.participant_code,
+            'llm_scenario': self.llm_scenario,
+            'turns_used': self.turns_used,
+            'max_turns': self.max_turns,
+            'status': self.status
+        }
+
+
 class Team(db.Model):
     __tablename__ = 'team'
     id = db.Column(db.Integer, primary_key=True)

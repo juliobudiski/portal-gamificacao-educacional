@@ -1,7 +1,9 @@
 // frontend/src/pages/admin/ContactMessagesPage.jsx
 import React, { useState, useEffect, useContext } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import api from '../../services/api';
 import { 
     CheckCircle, 
     Copy, 
@@ -30,6 +32,7 @@ import {
 const ContactMessagesPage = () => {
     const { user } = useContext(AuthContext);
     const { showToast } = useToast();
+    const navigate = useNavigate();
     const [messages, setMessages] = useState([]);
     const [selectedMsg, setSelectedMsg] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -45,22 +48,15 @@ const ContactMessagesPage = () => {
         setLoading(true);
         setError(null);
 
-        const token = user?.token;
-        if (!token) {
+        if (!user?.token) {
             setError("Token não encontrado.");
             setLoading(false);
             return;
         }
 
         try {
-            const apiBase = import.meta.env.VITE_API_URL || '';
-            const response = await fetch(`${apiBase}/api/admin/contact/messages`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-
-            if (!response.ok) throw new Error('Falha ao carregar mensagens e solicitações.');
-
-            const data = await response.json();
+            const response = await api.get('/admin/contact/messages');
+            const data = response.data;
             setMessages(data);
             
             // Mantém selecionado o item atual se ainda existir na lista
@@ -70,7 +66,7 @@ const ContactMessagesPage = () => {
             }
         } catch (e) {
             console.error("Erro ao carregar mensagens:", e);
-            setError(e.message);
+            setError(e.response?.data?.message || e.message || 'Falha ao carregar mensagens e solicitações.');
         } finally {
             setLoading(false);
         }
@@ -92,14 +88,9 @@ const ContactMessagesPage = () => {
                 m.id === msg.id ? { ...m, is_read: true } : m
             ));
 
-            const token = user?.token;
-            if (token) {
+            if (user?.token) {
                 try {
-                    const apiBase = import.meta.env.VITE_API_URL || '';
-                    await fetch(`${apiBase}/api/admin/contact/messages/${msg.id}/read`, {
-                        method: 'PATCH',
-                        headers: { 'Authorization': `Bearer ${token}` }
-                    });
+                    await api.patch(`/admin/contact/messages/${msg.id}/read`);
                 } catch (error) {
                     console.error("Erro ao sincronizar status de leitura:", error);
                 }
@@ -126,39 +117,26 @@ const ContactMessagesPage = () => {
 
         setApproving(true);
         try {
-            const apiBase = import.meta.env.VITE_API_URL || '';
-            const response = await fetch(`${apiBase}/api/admin/solicitacoes/${selectedMsg.id}/aprovar`, {
-                method: 'POST',
-                headers: { 
-                    'Authorization': `Bearer ${user.token}`,
-                    'Content-Type': 'application/json'
-                }
-            });
+            const response = await api.post(`/admin/solicitacoes/${selectedMsg.id}/aprovar`);
+            const data = response.data || {};
+            const generatedCode = data.access_code;
 
-            const data = await response.json().catch(() => ({}));
+            // Atualização otimista local
+            const updatedMsg = { 
+                ...selectedMsg, 
+                status: 'Aprovada', 
+                access_code: generatedCode,
+                is_read: true 
+            };
 
-            if (response.ok) {
-                const generatedCode = data.access_code;
-                
-                // Atualização otimista local
-                const updatedMsg = { 
-                    ...selectedMsg, 
-                    status: 'Aprovada', 
-                    access_code: generatedCode,
-                    is_read: true 
-                };
+            setSelectedMsg(updatedMsg);
+            setMessages(prev => prev.map(m => m.id === selectedMsg.id ? updatedMsg : m));
 
-                setSelectedMsg(updatedMsg);
-                setMessages(prev => prev.map(m => m.id === selectedMsg.id ? updatedMsg : m));
-
-                const emailStatus = data.email_sent ? "e enviada por e-mail!" : "(Dev: verifique o console do backend)";
-                showToast(`Professor aprovado com sucesso! Chave: ${generatedCode} ${emailStatus}`, "success");
-            } else {
-                showToast(data.message || "Erro ao aprovar solicitação.", "error");
-            }
+            const emailStatus = data.email_sent ? "e enviada por e-mail!" : "(Dev: verifique o console do backend)";
+            showToast(`Professor aprovado com sucesso! Chave: ${generatedCode} ${emailStatus}`, "success");
         } catch (err) {
             console.error("Erro ao aprovar professor:", err);
-            showToast("Erro de conexão ao processar aprovação.", "error");
+            showToast(err.response?.data?.message || "Erro de conexão ao processar aprovação.", "error");
         } finally {
             setApproving(false);
         }
@@ -215,8 +193,16 @@ const ContactMessagesPage = () => {
                     </p>
                 </div>
 
-                {/* Filtros em Pílulas */}
-                <div className="flex flex-wrap items-center gap-2 bg-primary-bg/70 p-1.5 rounded-xl border border-border-color">
+                {/* Atalho Direto + Filtros em Pílulas */}
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        onClick={() => navigate('/admin/experimento-pins')}
+                        className="px-3.5 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-accent-teal to-accent-purple text-white shadow-sm hover:opacity-90 transition-opacity flex items-center gap-1.5"
+                    >
+                        <Key size={14} />
+                        Emitir PIN / Código Direto
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2 bg-primary-bg/70 p-1.5 rounded-xl border border-border-color">
                     <button
                         onClick={() => setFilter('all')}
                         className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all ${
@@ -259,6 +245,7 @@ const ContactMessagesPage = () => {
                     >
                         Não Lidas {unreadCount > 0 && `(${unreadCount})`}
                     </button>
+                    </div>
                 </div>
             </div>
 

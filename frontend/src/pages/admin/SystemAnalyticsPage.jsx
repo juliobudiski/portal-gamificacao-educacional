@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useContext, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../../context/AuthContext';
+import api from '../../services/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell, Tooltip as PieTooltip } from 'recharts';
 
 import {
@@ -119,23 +120,18 @@ function SystemAnalyticsPage() {
     const [error, setError] = useState(null);
     const [studentEngagementData, setStudentEngagementData] = useState(null);
 
-    const apiPrefix = `${import.meta.env.VITE_API_URL}/api/admin/analytics`;
-    const headers = { 'Authorization': `Bearer ${user?.token}` };
-
     const fetchData = useCallback(async (endpoint, setter, setLoading) => {
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`${apiPrefix}/${endpoint}`, { headers });
-            if (!response.ok) throw new Error(`Falha ao buscar dados de ${endpoint}.`);
-            const data = await response.json();
-            setter(data);
+            const response = await api.get(`/admin/analytics/${endpoint}`);
+            setter(response.data);
         } catch (e) {
-            setError(e.message);
+            setError(e.response?.data?.message || e.message || `Falha ao buscar dados de ${endpoint}.`);
         } finally {
             setLoading(false);
         }
-    }, [user]);
+    }, []);
 
     // --- Funções de Fetch Específicas para cada Aba ---
 
@@ -143,44 +139,41 @@ function SystemAnalyticsPage() {
         setLoadingOverview(true);
         try {
             const [kpiRes, distRes] = await Promise.all([
-                fetch(`${apiPrefix}/kpis`, { headers }),
-                fetch(`${apiPrefix}/event_distribution`, { headers }),
+                api.get('/admin/analytics/kpis'),
+                api.get('/admin/analytics/event_distribution'),
             ]);
-            if (!kpiRes.ok || !distRes.ok) throw new Error('Falha ao buscar dados da visão geral.');
-            setKpis(await kpiRes.json());
-            setEventDistribution(await distRes.json());
+            setKpis(kpiRes.data);
+            setEventDistribution(distRes.data);
         } catch (e) {
-            setError(e.message);
+            setError(e.response?.data?.message || e.message || 'Falha ao buscar dados da visão geral.');
         } finally {
             setLoadingOverview(false);
         }
-    }, [user]);
+    }, []);
 
     const fetchTrendsData = useCallback(async () => {
         setLoadingTrends(true);
         try {
-            const trendsRes = await fetch(`${apiPrefix}/creation_trends`, { headers });
-            if (!trendsRes.ok) throw new Error('Falha ao buscar tendências de criação.');
-            setCreationTrends(await trendsRes.json());
+            const trendsRes = await api.get('/admin/analytics/creation_trends');
+            setCreationTrends(trendsRes.data);
         } catch (e) {
-            setError(e.message);
+            setError(e.response?.data?.message || e.message || 'Falha ao buscar tendências de criação.');
         } finally {
             setLoadingTrends(false);
         }
-    }, [user]);
+    }, []);
 
     const fetchFunnelData = useCallback(async () => {
         setLoadingFunnel(true);
         try {
-            const stepsRes = await fetch(`${apiPrefix}/creation_steps`, { headers });
-            if (!stepsRes.ok) throw new Error('Falha ao buscar dados do funil de criação.');
-            setCreationStepsData(await stepsRes.json());
+            const stepsRes = await api.get('/admin/analytics/creation_steps');
+            setCreationStepsData(stepsRes.data);
         } catch (e) {
-            setError(e.message);
+            setError(e.response?.data?.message || e.message || 'Falha ao buscar dados do funil de criação.');
         } finally {
             setLoadingFunnel(false);
         }
-    }, [user]);
+    }, []);
 
     // Carrega os dados da primeira aba ao montar o componente
     useEffect(() => {
@@ -200,7 +193,7 @@ function SystemAnalyticsPage() {
                 fetchData('student_engagement', setStudentEngagementData, setLoadingEngagement);
             }
         }
-    }, [activeTab, creationTrends, creationStepsData, fetchTrendsData, fetchFunnelData, user]);
+    }, [activeTab, creationTrends, creationStepsData, studentEngagementData, fetchTrendsData, fetchFunnelData, fetchData, user]);
 
     // Componente para o conteúdo de cada aba
     const renderTabContent = () => {

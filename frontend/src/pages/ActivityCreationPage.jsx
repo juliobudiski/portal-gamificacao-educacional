@@ -157,6 +157,13 @@ function ActivityCreationPage({ existingActivity }) {
   const startTourRef = useRef(startTour);
   useEffect(() => { startTourRef.current = startTour; }, [startTour]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('modo') === 'experimento') {
+      sessionStorage.setItem('EXPERIMENT_CONDITION_A', 'true');
+    }
+  }, [location.search]);
+
   // Tour handler unmount cleanup
   useEffect(() => {
     return () => {

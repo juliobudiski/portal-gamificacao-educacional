@@ -49,6 +49,7 @@ import LocationMapPage from './pages/admin/LocationMapPage';
 import LearningContentEditorPage from './pages/LearningContentEditorPage';
 import ContactPage from './pages/ContactPage';
 import ContactMessagesPage from './pages/admin/ContactMessagesPage';
+import ExperimentPinsPage from './pages/admin/ExperimentPinsPage';
 import { TutorialProvider } from './context/TutorialContext';
 import { useTutorial } from './context/TutorialContext';
 import { STUDENT_DASHBOARD_STEPS } from './data/tutorialSteps';
@@ -60,6 +61,7 @@ import BottomNavBar from './components/common/BottomNavBar';
 import DocsSearchModal from './components/docs/DocsSearchModal';
 
 const TeacherDocsPage = lazy(() => import('./pages/TeacherDocsPage'));
+const ExperimentSandboxPage = lazy(() => import('./pages/ExperimentSandboxPage'));
 
 // --- 2. COMPONENTES AUXILIARES ---
 const DEBUG_MODE = import.meta.env.VITE_DEBUG_MODE === 'true';
@@ -170,8 +172,10 @@ function AppContent() {
   }, []);
 
   // --- LÓGICA DE LAYOUT IMERSIVO SIMPLIFICADA ---
-  // Verifica APENAS se é uma página de atividade jogável (/activities/ID)
+  // Verifica se é página de atividade jogável (/activities/ID) ou Sandbox Experimental
   const isActivityPage = /^\/activities\/\d+/.test(routerLocation.pathname);
+  const isExperimentSandbox = routerLocation.pathname.startsWith('/experimento/sandbox');
+  const hideGlobalChrome = isActivityPage || isExperimentSandbox;
 
   const closeAllMenus = () => {
     setIsProfileMenuOpen(false);
@@ -324,8 +328,8 @@ function AppContent() {
   }, [logEvent]);
 
   useEffect(() => {
-    // Só roda se tiver usuário e ainda não tiver rodado nesta sessão
-    if (user && !locationRequestedRef.current) {
+    // Só roda se tiver usuário e ainda não tiver rodado nesta sessão (e não estiver na Sandbox Experimental)
+    if (user && !locationRequestedRef.current && !isExperimentSandbox) {
       debugLog('AppContent (useEffect [user]): Usuário autenticado. Iniciando verificação de geolocalização.');
 
       locationRequestedRef.current = true;
@@ -334,9 +338,6 @@ function AppContent() {
       setTimeout(() => {
         debugLog('AppContent: Chamando checkAndRequestLocation()...');
 
-        // --- AQUI ESTÁ A MUDANÇA ---
-        // Antes estava: setShowLocationPrompt(true);
-        // Agora chamamos a função que verifica se já tem permissão antes de mostrar
         checkAndRequestLocation();
 
       }, 2000);
@@ -348,7 +349,7 @@ function AppContent() {
       locationRequestedRef.current = false;
       setShowLocationPrompt(false);
     }
-  }, [user, isAuthenticated, checkAndRequestLocation]);
+  }, [user, isAuthenticated, checkAndRequestLocation, isExperimentSandbox]);
 
   const handleRestartTour = () => {
     debugLog('[AppContent] handleRestartTour: Reiniciando tour.');
@@ -371,21 +372,23 @@ function AppContent() {
   return (
     // TODO: Considerar extrair o Header para um componente separado para melhorar a legibilidade.
     // Usa a variável de cor do CSS para o fundo
-    <div className={`w-full bg-primary-bg flex flex-col transition-colors duration-300 h-full ${isActivityPage ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'
+    <div className={`w-full bg-primary-bg flex flex-col transition-colors duration-300 h-full ${hideGlobalChrome ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'
       }`}>
       <ScrollToTop />
-      {showLocationPrompt && <GeolocationPrompt onAccept={handleUserAcceptedPrompt} />}
+      {showLocationPrompt && !isExperimentSandbox && <GeolocationPrompt onAccept={handleUserAcceptedPrompt} />}
       {/* O cabeçalho já tem cores que funcionam bem em ambos os temas */}
-      <Header 
-        handleTeacherTour={handleTeacherTour} 
-        handleStudentTour={handleStudentTour} 
-        isActivityPage={isActivityPage} 
-      />
+      {!isExperimentSandbox && (
+        <Header 
+          handleTeacherTour={handleTeacherTour} 
+          handleStudentTour={handleStudentTour} 
+          isActivityPage={isActivityPage} 
+        />
+      )}
 
       {/* Usa as variáveis de cor para o container principal e o texto */}
       <main className={`flex-grow mx-auto transition-all duration-300 
-        ${isActivityPage
-          ? 'w-full p-0 bg-transparent flex flex-col overflow-hidden' // MODO ATIVIDADE
+        ${hideGlobalChrome
+          ? 'w-full p-0 bg-transparent flex flex-col overflow-hidden' // MODO ATIVIDADE / SANDBOX
           : 'w-full max-w-full bg-secondary-bg text-primary-text p-6 sm:p-8 rounded-xl shadow-xl border-2 border-accent-teal/30 mb-8' // MODO PADRÃO
         }
       `}>
@@ -398,6 +401,14 @@ function AppContent() {
           <Route path="/recuperar-senha" element={<ForgotPasswordPage />} />
           <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
           <Route path="/contact" element={<ContactPage />} />
+          <Route
+            path="/experimento/sandbox"
+            element={
+              <Suspense fallback={<div className="p-12 text-center text-secondary-text">Carregando Sandbox Experimental...</div>}>
+                <ExperimentSandboxPage />
+              </Suspense>
+            }
+          />
 
           <Route element={<PrivateRoute />}>
             <Route path="/perfil" element={<UserProfilePage />} />
@@ -465,6 +476,7 @@ function AppContent() {
               <Route path="logs" element={<LogExplorerPage />} />
               <Route path="mapa-localizacao" element={<LocationMapPage />} />
               <Route path="messages" element={<ContactMessagesPage />} />
+              <Route path="experimento-pins" element={<ExperimentPinsPage />} />
             </Route>
           </Route>
 
@@ -474,7 +486,7 @@ function AppContent() {
         </Routes>
       </main>
 
-      {canAccessTeacherDocs && (
+      {canAccessTeacherDocs && !isExperimentSandbox && (
         <DocsSearchModal
           isOpen={isGlobalDocsSearchOpen}
           onClose={() => setIsGlobalDocsSearchOpen(false)}
@@ -482,10 +494,10 @@ function AppContent() {
         />
       )}
 
-      {!isActivityPage && <AccessibilityBar />}
-      {!isActivityPage && <HelpFloatingWidget onOpenDocsSearch={() => setIsGlobalDocsSearchOpen(true)} />}
-      {!isActivityPage && <BottomNavBar />}
-      {!isActivityPage && <Footer />}
+      {!hideGlobalChrome && <AccessibilityBar />}
+      {!hideGlobalChrome && <HelpFloatingWidget onOpenDocsSearch={() => setIsGlobalDocsSearchOpen(true)} />}
+      {!hideGlobalChrome && <BottomNavBar />}
+      {!hideGlobalChrome && <Footer />}
     </div>
   );
 }

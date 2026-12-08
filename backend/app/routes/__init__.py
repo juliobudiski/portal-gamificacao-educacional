@@ -19,6 +19,7 @@ from .medals import medals_bp
 from .forum import forum_bp
 from .chat import chat_bp
 from .contact import contact_bp
+from .experiment import experiment_bp
 
 def register_blueprints(app):
     """
@@ -40,3 +41,4 @@ def register_blueprints(app):
     app.register_blueprint(forum_bp, url_prefix='/api/forum')
     app.register_blueprint(chat_bp, url_prefix='/api/chat')
     app.register_blueprint(contact_bp, url_prefix='/api/contact')
+    app.register_blueprint(experiment_bp, url_prefix='/api/experiment')
