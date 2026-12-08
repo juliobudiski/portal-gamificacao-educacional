@@ -47,7 +47,7 @@ def _simulate_inspetor(user, activity):
             existing_response = StudentResponse.query.filter(
                 StudentResponse.student_id == user.id,
                 StudentResponse.activity_id == activity.id,
-                StudentResponse.response_data['question'].astext == question['text']
+                StudentResponse.response_data['question'].as_string() == question['text']
             ).first()
 
             if not existing_response:
@@ -111,7 +111,7 @@ def _simulate_fenix(user, activity):
     existing_incorrect = StudentResponse.query.filter(
         StudentResponse.student_id == user.id,
         StudentResponse.activity_id == activity.id,
-        StudentResponse.response_data['question'].astext == target_question['text'],
+        StudentResponse.response_data['question'].as_string() == target_question['text'],
         StudentResponse.is_correct == False
     ).first()
 

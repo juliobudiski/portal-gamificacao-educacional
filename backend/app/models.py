@@ -126,12 +126,12 @@ class Activity(db.Model):
     tags = db.relationship('Tag', secondary='activity_tag', backref=db.backref('activities', lazy='dynamic'))
     
     def to_dict(self):
-        design = self.gamification_design or {}
+        design = self.gamification_design if isinstance(self.gamification_design, dict) else {}
         # TODO: Otimizar cálculo de rating para evitar problema N+1.
         # Carregar a contagem e a média de ratings diretamente na query principal
         # que busca as atividades, usando, por exemplo, subqueries ou funções de agregação do DB.
         ratings_count = len(self.ratings)
-        average_rating = sum(r.score for r in self.ratings) / ratings_count if ratings_count > 0 else 0
+        average_rating = sum((r.score or 0) for r in self.ratings) / ratings_count if ratings_count > 0 else 0
         return {
             'id': self.id,
             'professor_id': self.professor_id,
@@ -150,8 +150,8 @@ class Activity(db.Model):
             'isPublic': self.is_public,
             'createdAt': self.created_at.isoformat() if self.created_at else None,
             'updatedAt': self.updated_at.isoformat() if self.updated_at else None,
-            'professor_name': self.professor.name,
-            'professor_email': self.professor.email,
+            'professor_name': self.professor.name if self.professor else None,
+            'professor_email': self.professor.email if self.professor else None,
             'class_id': self.class_id,
             'class_name': self.class_obj.name if self.class_obj else None,
             'copy_count': self.copy_count,

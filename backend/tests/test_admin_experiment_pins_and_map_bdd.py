@@ -218,3 +218,74 @@ class TestAdminAccessMapResilienceChaosBDD:
         assert by_id[u_uncached.id]["longitude"] == -46.6333
         assert by_id[u_uncached.id]["city"] in ("Coordenada registrada", "Não identificada")
         assert len(calls) == 1
+
+
+class TestAdminActivitiesAnalyticsAndAutoMigrateBDD:
+    def test_given_malformed_and_valid_event_logs_when_fetching_activities_and_analytics_then_returns_200(
+        self, client, admin_auth_headers, create_user
+    ):
+        from app.models import Activity, EventLog
+
+        prof = create_user("Prof Conteudo", "prof.conteudo@uem.br", role="professor")
+        activity = Activity(professor_id=prof.id, title="Missão Gamificada")
+        db.session.add(activity)
+        db.session.commit()
+
+        logs = [
+            EventLog(user_id=prof.id, activity_id=activity.id, action="view_duration", section="activity", details={"duration_seconds": 125}),
+            EventLog(user_id=prof.id, activity_id=activity.id, action="view_duration", section="activity", details={"duration_seconds": "invalid"}),
+            EventLog(user_id=prof.id, activity_id=activity.id, action="view_duration", section="activity", details=None),
+            EventLog(user_id=prof.id, activity_id=activity.id, action="step_view_duration", section="wizard", details={"step": "1", "duration_seconds": 40}),
+            EventLog(user_id=prof.id, activity_id=activity.id, action="step_view_duration", section="wizard", details={"step": "revisao", "duration_seconds": "NaN"}),
+            EventLog(user_id=prof.id, activity_id=activity.id, action="form_abandoned", section="wizard", details={"last_step": 2}),
+            EventLog(user_id=prof.id, activity_id=activity.id, action="help_button_click", section="wizard", details={"step": "1"}),
+        ]
+        db.session.add_all(logs)
+        db.session.commit()
+
+        act_res = client.get("/api/admin/activities", headers=admin_auth_headers)
+        assert act_res.status_code == 200
+        act_list = act_res.get_json()
+        assert len(act_list) == 1
+        assert act_list[0]["average_engagement_time"] == "2m 5s"
+
+        steps_res = client.get("/api/admin/analytics/creation_steps", headers=admin_auth_headers)
+        assert steps_res.status_code == 200
+        steps = {s["step"]: s for s in steps_res.get_json()}
+        assert steps["1"]["avg_duration"] == 40.0
+        assert steps["1"]["help_count"] == 1
+        assert steps["2"]["abandon_count"] == 1
+
+        eng_res = client.get("/api/admin/analytics/student_engagement", headers=admin_auth_headers)
+        assert eng_res.status_code == 200
+        engaging = eng_res.get_json()["most_engaging_activities"]
+        assert len(engaging) == 1
+        assert engaging[0]["title"] == "Missão Gamificada"
+        assert engaging[0]["total_seconds"] == 40.0
+
+    def test_given_legacy_database_without_experiment_tables_when_auto_upgrade_runs_then_adds_pin_table_and_teacher_code_name(
+        self, app, client, admin_auth_headers, tmp_path, monkeypatch
+    ):
+        from types import SimpleNamespace
+        import sqlalchemy as sa
+        from app.commands import maintenance
+
+        legacy_db_path = tmp_path / "legacy_prod.db"
+        legacy_engine = sa.create_engine(f"sqlite:///{legacy_db_path}")
+
+        with legacy_engine.begin() as conn:
+            conn.execute(sa.text("CREATE TABLE user (id INTEGER PRIMARY KEY, email VARCHAR(120), password_hash VARCHAR(255), role VARCHAR(50))"))
+            conn.execute(sa.text("CREATE TABLE teacher_access_codes (id INTEGER PRIMARY KEY, email VARCHAR(120), code VARCHAR(100), is_used BOOLEAN)"))
+
+        monkeypatch.setattr(maintenance, "db", SimpleNamespace(engine=legacy_engine))
+        maintenance.auto_upgrade_contact_schema(app)
+
+        inspector = sa.inspect(legacy_engine)
+        assert inspector.has_table("contact_messages")
+        assert inspector.has_table("experiment_participant_pins")
+        assert "status" in [c["name"] for c in inspector.get_columns("user")]
+        assert "name" in [c["name"] for c in inspector.get_columns("teacher_access_codes")]
+        legacy_engine.dispose()
+
+        assert client.get("/api/admin/experiment/pins", headers=admin_auth_headers).status_code == 200
+        assert client.get("/api/admin/teacher-codes", headers=admin_auth_headers).status_code == 200
