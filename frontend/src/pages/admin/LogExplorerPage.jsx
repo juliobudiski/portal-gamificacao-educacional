@@ -1,6 +1,8 @@
 // frontend/src/pages/admin/LogExplorerPage.jsx
 import React, { useState, useEffect, useContext, useCallback } from 'react';
 import { AuthContext } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import api from '../../services/api';
 import { ChevronLeft, ChevronRight, Search, Download } from 'lucide-react';
 import { useDebounce } from 'use-debounce';
 
@@ -13,6 +15,7 @@ import { useDebounce } from 'use-debounce';
  */
 function LogExplorerPage() {
     const { user } = useContext(AuthContext);
+    const { showToast } = useToast();
     const [logs, setLogs] = useState([]);
     const [pagination, setPagination] = useState({});
     const [loading, setLoading] = useState(true);
@@ -26,29 +29,20 @@ function LogExplorerPage() {
     const [actionFilter, setActionFilter] = useState('');
 
     const fetchLogs = useCallback(async () => {
+        if (!user?.token) return;
         setLoading(true);
         setError(null);
-        const token = user?.token;
-        if (!token) {
-            setError("Usuário não autenticado.");
-            setLoading(false);
-            return;
-        }
-
-        const apiPrefix = `${import.meta.env.VITE_API_URL}/api/admin/analytics`;
-        const logParams = new URLSearchParams({
-            page: currentPage,
-            limit: 15,
-            ...(debouncedUserSearch && { user: debouncedUserSearch }),
-            ...(actionFilter && { action: actionFilter }),
-        });
-        const logUrl = `${apiPrefix}/logs?${logParams.toString()}`;
 
         try {
-            const response = await fetch(logUrl, { headers: { 'Authorization': `Bearer ${token}` } });
-            if (!response.ok) throw new Error('Falha ao buscar os logs do sistema.');
-
-            const data = await response.json();
+            const response = await api.get('/admin/analytics/logs', {
+                params: {
+                    page: currentPage,
+                    limit: 15,
+                    ...(debouncedUserSearch && { user: debouncedUserSearch }),
+                    ...(actionFilter && { action: actionFilter }),
+                }
+            });
+            const data = response.data;
             setLogs(data.logs);
             setPagination({
                 totalPages: data.total_pages,
@@ -57,7 +51,7 @@ function LogExplorerPage() {
                 hasPrev: data.has_prev
             });
         } catch (e) {
-            setError(e.message);
+            setError(e.response?.data?.message || e.message || 'Falha ao buscar os logs do sistema.');
         } finally {
             setLoading(false);
         }
@@ -76,22 +70,16 @@ function LogExplorerPage() {
         if (isExporting) return;
         setIsExporting(true);
 
-        const apiPrefix = `${import.meta.env.VITE_API_URL}/api/admin/analytics`;
-        const exportParams = new URLSearchParams({
-            ...(debouncedUserSearch && { user: debouncedUserSearch }),
-            ...(actionFilter && { action: actionFilter }),
-        });
-        const exportUrl = `${apiPrefix}/logs/export?${exportParams.toString()}`;
-
         try {
-            const response = await fetch(exportUrl, {
-                headers: { 'Authorization': `Bearer ${user.token}` }
+            const response = await api.get('/admin/analytics/logs/export', {
+                params: {
+                    ...(debouncedUserSearch && { user: debouncedUserSearch }),
+                    ...(actionFilter && { action: actionFilter }),
+                },
+                responseType: 'blob',
             });
 
-            if (!response.ok) throw new Error('Falha ao exportar CSV.');
-
-            // Lógica do navegador para baixar o arquivo "invisível" que o backend mandou
-            const blob = await response.blob();
+            const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
             const downloadUrl = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = downloadUrl;
@@ -100,9 +88,9 @@ function LogExplorerPage() {
             a.click();
             a.remove();
             window.URL.revokeObjectURL(downloadUrl);
-
+            showToast('CSV de logs exportado com sucesso.', 'success');
         } catch (e) {
-            alert('Erro ao exportar: ' + e.message);
+            showToast('Erro ao exportar: ' + (e.response?.data?.message || e.message), 'error');
         } finally {
             setIsExporting(false);
         }
@@ -112,7 +100,9 @@ function LogExplorerPage() {
         'location_access_granted',
         'activity_created', 'activity_edited', 'activity_deleted',
         'activity_copied', 'activity_assigned', 'login_success',
-        'login_fail', 'register_success', 'step_view_duration', 'form_abandoned', 'help_button_click'
+        'login_fail', 'register_success', 'step_view_duration', 'form_abandoned', 'help_button_click',
+        'mdc_recommendations_generated', 'mdc_conflict_triggered', 'mdc_conflict_overridden',
+        'mdc_conflict_heeded', 'mdc_element_toggled', 'experiment_pin_created', 'teacher_code_direct_created'
     ];
 
     return (

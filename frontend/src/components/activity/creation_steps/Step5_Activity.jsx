@@ -111,25 +111,37 @@ function Step5_GameElements({ activityData, handleInputChange, setActivityData }
     };
   }, [contextKey]);
 
+  const logMdcEvent = (action, details = {}) => {
+    api.post('/log/event', {
+      section: 'wizard_step5_mdc',
+      action,
+      details,
+    }).catch(() => {});
+  };
+
   const handleSelectionAttempt = (elementObj, category) => {
     const elementName = elementObj.name;
     const isSelected = activityData.gameElements.selectedElements.includes(elementName);
 
     if (isSelected) {
       toggleElement(elementName);
+      logMdcEvent('mdc_element_toggled', { element: elementName, category, selected: false });
       return;
     }
 
     if (category === 'forbidden') {
+      const reasonMsg = elementObj.reason || elementObj.warning_msg || "O Sistema de Apoio à Decisão encontrou conflitos pedagógicos.";
+      logMdcEvent('mdc_conflict_triggered', { element: elementName, reason: reasonMsg });
       setConflictModal({
         isOpen: true,
         element: elementName,
-        message: elementObj.reason || elementObj.warning_msg || "O Sistema de Apoio à Decisão encontrou conflitos pedagógicos."
+        message: reasonMsg
       });
       return;
     }
 
     toggleElement(elementName);
+    logMdcEvent('mdc_element_toggled', { element: elementName, category, selected: true });
   };
 
   const toggleElement = (elementName) => {
@@ -149,6 +161,14 @@ function Step5_GameElements({ activityData, handleInputChange, setActivityData }
   const confirmConflictSelection = () => {
     if (conflictModal.element) {
       toggleElement(conflictModal.element);
+      logMdcEvent('mdc_conflict_overridden', { element: conflictModal.element, reason: conflictModal.message });
+    }
+    setConflictModal({ isOpen: false, element: null, message: '' });
+  };
+
+  const cancelConflictSelection = () => {
+    if (conflictModal.element) {
+      logMdcEvent('mdc_conflict_heeded', { element: conflictModal.element });
     }
     setConflictModal({ isOpen: false, element: null, message: '' });
   };
@@ -323,7 +343,7 @@ function Step5_GameElements({ activityData, handleInputChange, setActivityData }
             </p>
             <div className="flex justify-end gap-3">
               <button
-                onClick={() => setConflictModal({ isOpen: false, element: null, message: '' })}
+                onClick={cancelConflictSelection}
                 className="px-4 py-2 bg-primary-bg text-secondary-text border border-border-color rounded-lg hover:bg-hover-bg-color font-medium"
               >
                 Cancelar

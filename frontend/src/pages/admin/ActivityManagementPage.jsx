@@ -1,6 +1,8 @@
 // frontend/src/pages/admin/ActivityManagementPage.jsx
 import React, { useState, useEffect, useContext } from 'react';
 import { AuthContext } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import api from '../../services/api';
 import { ChevronDown, ChevronUp, Search, Trash2, Eye, EyeOff } from 'lucide-react';
 import ConfirmationModal from '../../components/ConfirmationModal';
 
@@ -18,6 +20,7 @@ function ActivityManagementPage() {
     const [expandedActivityId, setExpandedActivityId] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
     const { user } = useContext(AuthContext);
+    const { showToast } = useToast();
     const [modalConfig, setModalConfig] = useState({ isOpen: false, activityId: null, title: '', isMassDelete: false });
     const [selectedActivities, setSelectedActivities] = useState([]);
 
@@ -25,18 +28,10 @@ function ActivityManagementPage() {
     useEffect(() => {
         const fetchActivities = async () => {
             try {
-                const token = user?.token;
-                if (!token) throw new Error("Token não encontrado.");
-
-                const response = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/activities`, {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-                if (!response.ok) throw new Error('Falha ao buscar atividades.');
-
-                const data = await response.json();
-                setActivitiesList(data);
+                const response = await api.get('/admin/activities');
+                setActivitiesList(response.data);
             } catch (e) {
-                setError(e.message);
+                setError(e.response?.data?.message || e.message || 'Falha ao buscar atividades.');
             } finally {
                 setLoading(false);
             }
@@ -54,33 +49,20 @@ function ActivityManagementPage() {
 
     const confirmDelete = async () => {
         try {
-            const token = user?.token;
-            
             if (modalConfig.isMassDelete) {
-                // Deleção em massa
-                const response = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/activities/mass`, {
-                    method: 'DELETE',
-                    headers: { 
-                        'Authorization': `Bearer ${token}`,
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({ activity_ids: selectedActivities })
+                await api.delete('/admin/activities/mass', {
+                    data: { activity_ids: selectedActivities }
                 });
-                
-                if (!response.ok) throw new Error('Falha ao deletar atividades em massa.');
                 setActivitiesList(prev => prev.filter(a => !selectedActivities.includes(a.id)));
                 setSelectedActivities([]);
+                showToast('Atividades deletadas com sucesso.', 'success');
             } else {
-                // Deleção única
-                const response = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/activities/${modalConfig.activityId}`, {
-                    method: 'DELETE',
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-                if (!response.ok) throw new Error('Falha ao deletar atividade.');
+                await api.delete(`/admin/activities/${modalConfig.activityId}`);
                 setActivitiesList(prev => prev.filter(a => a.id !== modalConfig.activityId));
+                showToast('Atividade deletada com sucesso.', 'success');
             }
         } catch (e) {
-            alert(e.message);
+            showToast(e.response?.data?.message || e.message || 'Falha ao deletar atividade.', 'error');
         } finally {
             setModalConfig({ isOpen: false, activityId: null, title: '', isMassDelete: false });
         }
@@ -112,15 +94,11 @@ function ActivityManagementPage() {
 
     const toggleVisibility = async (activityId) => {
         try {
-            const token = user?.token;
-            const response = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/activities/${activityId}/visibility`, {
-                method: 'PATCH',
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (!response.ok) throw new Error('Falha ao alterar visibilidade.');
+            await api.patch(`/admin/activities/${activityId}/visibility`);
             setActivitiesList(prev => prev.map(a => a.id === activityId ? { ...a, isPublic: !a.isPublic } : a));
+            showToast('Visibilidade atualizada com sucesso.', 'success');
         } catch (e) {
-            alert(e.message);
+            showToast(e.response?.data?.message || e.message || 'Falha ao alterar visibilidade.', 'error');
         }
     };
 

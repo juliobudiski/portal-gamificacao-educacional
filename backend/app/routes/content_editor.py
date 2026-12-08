@@ -6,9 +6,10 @@ Engloba Quizzes, Narrativas, Textos e integra a orquestração via WebSocket (So
 """
 
 from flask import Blueprint, jsonify, request, current_app 
+import os
 import threading
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from ..models import Activity, QuizContent, NarrativeContent, User, LearningContent
+from ..models import db, Activity, QuizContent, NarrativeContent, User, LearningContent
 from ..services.ai_service import ai_service
 from ..services.content_editor_service import ContentEditorService
 from ..utils.text_sanitizer import detect_prompt_injection
@@ -90,6 +91,21 @@ def orchestrate_draft_activity():
     - Retorno: `room_id` para o cliente se inscrever via WebSocket e 202 Accepted.
     """
     user_id = get_jwt_identity()
+
+    # Isolamento da Condição A (Experimento Piloto): bloqueia IA generativa do Passo 6
+    try:
+        user_obj = db.session.get(User, int(user_id))
+    except (TypeError, ValueError):
+        user_obj = None
+    is_experiment_locked = bool(
+        (user_obj and (user_obj.onboarding_status or {}).get('experiment_mode'))
+        or os.environ.get('EXPERIMENT_LOCK_STEP6_AI', '').lower() == 'true'
+    )
+    if is_experiment_locked:
+        return jsonify({
+            "message": "Assistente de IA bloqueado no Modo Experimento (Condição A — isolamento estrito do MDC)."
+        }), 403
+
     data = request.get_json()
     app = current_app._get_current_object()
     from ..extensions import socketio

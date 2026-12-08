@@ -18,7 +18,7 @@ from collections import Counter
 import requests
 import os
 import secrets
-from ..models import ContactMessage, TeacherAccessCode
+from ..models import ContactMessage, TeacherAccessCode, ExperimentParticipantPin
 from ..services.admin_service import AdminService
 from ..utils.email_sender import send_teacher_code_email
 
@@ -690,12 +690,14 @@ def approve_teacher_request(msg_id):
     teacher_code = TeacherAccessCode.query.filter_by(email=msg.email, is_used=False).first()
     if not teacher_code:
         teacher_code = TeacherAccessCode(
+            name=msg.name,
             email=msg.email,
             code=access_code,
             is_used=False
         )
         db.session.add(teacher_code)
     else:
+        teacher_code.name = msg.name
         teacher_code.code = access_code
 
     # 3. Atualiza o status da solicitação
@@ -906,3 +908,148 @@ def delete_activity(activity_id):
         import traceback
         traceback.print_exc()
         return jsonify({"success": False, "message": f"Erro ao deletar atividade: {str(e)}"}), 500
+
+
+# ==============================================================================
+# ROTAS DE CÓDIGOS DIRETOS DE PROFESSOR E PINS DO EXPERIMENTO PILOTO
+# ==============================================================================
+
+@admin_bp.route('/teacher-codes', methods=['GET'])
+@jwt_required()
+def list_teacher_codes():
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    codes = TeacherAccessCode.query.order_by(TeacherAccessCode.created_at.desc()).all()
+    return jsonify([c.to_dict() for c in codes]), 200
+
+
+@admin_bp.route('/teacher-codes', methods=['POST'])
+@jwt_required()
+def create_direct_teacher_code():
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    data = request.get_json(silent=True) or {}
+    result, err, status = AdminService.create_direct_teacher_code(
+        name=data.get('name'),
+        email=data.get('email'),
+        send_email=bool(data.get('send_email', True)),
+        admin_user_id=get_jwt_identity()
+    )
+    if err:
+        return jsonify(err), status
+    return jsonify(result), status
+
+
+@admin_bp.route('/teacher-codes/<int:code_id>', methods=['DELETE'])
+@jwt_required()
+def delete_teacher_code(code_id):
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    code_record = TeacherAccessCode.query.get_or_404(code_id)
+    if code_record.is_used:
+        return jsonify({"message": "Não é possível remover um código já utilizado."}), 400
+    db.session.delete(code_record)
+    db.session.commit()
+    return jsonify({"success": True, "message": "Código removido com sucesso."}), 200
+
+
+@admin_bp.route('/experiment/pins', methods=['GET'])
+@jwt_required()
+def list_experiment_pins():
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    pins = ExperimentParticipantPin.query.order_by(ExperimentParticipantPin.created_at.desc()).all()
+    return jsonify([p.to_admin_dict() for p in pins]), 200
+
+
+@admin_bp.route('/experiment/pins', methods=['POST'])
+@jwt_required()
+def create_experiment_pin():
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    data = request.get_json(silent=True) or {}
+    result, err, status = AdminService.create_experiment_pin(
+        data=data,
+        admin_user_id=get_jwt_identity()
+    )
+    if err:
+        return jsonify(err), status
+    return jsonify(result), status
+
+
+@admin_bp.route('/experiment/pins/<int:pin_id>/reset', methods=['PATCH'])
+@jwt_required()
+def reset_experiment_pin(pin_id):
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    result, err, status = AdminService.reset_experiment_pin(pin_id)
+    if err:
+        return jsonify(err), status
+    return jsonify(result), status
+
+
+@admin_bp.route('/experiment/pins/<int:pin_id>/revoke', methods=['PATCH'])
+@jwt_required()
+def revoke_experiment_pin(pin_id):
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    result, err, status = AdminService.revoke_experiment_pin(pin_id)
+    if err:
+        return jsonify(err), status
+    return jsonify(result), status
+
+
+@admin_bp.route('/experiment/pins/<int:pin_id>', methods=['GET'])
+@jwt_required()
+def inspect_experiment_pin(pin_id):
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    pin_record = ExperimentParticipantPin.query.get_or_404(pin_id)
+    return jsonify(pin_record.to_admin_dict(include_session=True)), 200
+
+
+@admin_bp.route('/experiment/export', methods=['GET'])
+@jwt_required()
+def export_experiment_sessions():
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    from ..services.experiment_sandbox_service import ExperimentSandboxService
+
+    fmt = (request.args.get('format') or 'json').strip().lower()
+    if fmt == 'csv':
+        csv_content = ExperimentSandboxService.export_sessions_csv()
+        response = Response(csv_content, mimetype='text/csv')
+        response.headers.set("Content-Disposition", "attachment", filename="experiment_pilot_export.csv")
+        return response
+    return jsonify(ExperimentSandboxService.export_sessions_json()), 200
+
+
+@admin_bp.route('/experiment/pins/<int:pin_id>', methods=['DELETE'])
+@jwt_required()
+def delete_experiment_pin(pin_id):
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    pin_record = ExperimentParticipantPin.query.get_or_404(pin_id)
+    db.session.delete(pin_record)
+    db.session.commit()
+    return jsonify({"success": True, "message": "PIN excluído com sucesso."}), 200
+
+
+@admin_bp.route('/users/<int:user_id>/experiment-mode', methods=['PATCH'])
+@jwt_required()
+def toggle_user_experiment_mode(user_id):
+    if not check_admin():
+        return jsonify({"message": "Acesso negado."}), 403
+    from sqlalchemy.orm.attributes import flag_modified
+
+    target_user = User.query.get_or_404(user_id)
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get('experiment_mode', False))
+
+    status_map = dict(target_user.onboarding_status or {})
+    status_map['experiment_mode'] = enabled
+    target_user.onboarding_status = status_map
+    flag_modified(target_user, 'onboarding_status')
+    db.session.commit()
+
+    return jsonify({"success": True, "user": target_user.to_dict()}), 200

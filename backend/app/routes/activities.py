@@ -496,7 +496,31 @@ def get_activity_recommendations():
         # Instancia a regra de negócio central de heurísticas recomendativas
         engine = ContextualRecommendationEngine()
         results = engine.calculate_recommendations(data)
-        
+
+        try:
+            payload_data = data or {}
+            log_details = {
+                "subdomain": payload_data.get("subdomain"),
+                "profiles": (payload_data.get("playerProfile") or {}).get("selectedProfiles", []),
+                "recommended": [r.get("name") for r in results.get("recommended", [])],
+                "forbidden": [
+                    {"name": f.get("name"), "reason": f.get("reason") or f.get("warning_msg")}
+                    for f in results.get("not_recommended", [])
+                ],
+            }
+            db.session.add(EventLog(
+                user_id=current_user_id,
+                section="wizard_step5_mdc",
+                action="mdc_recommendations_generated",
+                details=log_details,
+                ip_address=request.remote_addr,
+                user_agent=request.headers.get("User-Agent"),
+            ))
+            db.session.commit()
+        except Exception as log_err:
+            db.session.rollback()
+            logger.warning(f"Falha não-bloqueante ao registrar telemetria MDC: {log_err}")
+
         return jsonify(results), 200
     except Exception as e:
         logger.error(f"Erro ao gerar recomendações: {str(e)}", exc_info=True)

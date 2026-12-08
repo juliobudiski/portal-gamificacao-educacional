@@ -41,6 +41,8 @@ A **Matriz de Rastreabilidade de Requisitos (Requirements Traceability Matrix - 
 | **RF-14** | Analytics e Telemetria Docente | `EPIC-07` | `US-14` | `analytics.py`, `rankings.py`, `log.py` | `analytics_service.py`, `ranking_service.py`, `log_service.py` | `pages/TeacherAnalytics.jsx`, `components/Rankings.jsx` | `test_ranking_anonymization.py` | `VERIFIED` |
 | **RF-15** | Rascunhos de Atividades com IA Gemini | `EPIC-08` | `US-15` | `content_editor.py` | `ai_service.py`, `ai_prompt_builder.py` | `components/ai/AIDraftGeneratorModal.jsx` | `test_ai_draft_pipeline.py`, `test_resilience_sre.py` | `VERIFIED` |
 | **RF-16** | Central de Documentação Docente & FAQ (Overleaf Learn) | `EPIC-02` | `US-26` | `log.py` | `log_service.py` | `pages/TeacherDocsPage.jsx`, `domain/teacherDocs/`, `components/docs/DocsSearchModal.jsx` | `test_teacher_docs_engine.test.js`, `test_teacher_docs_telemetry_bdd.py` | `VERIFIED` |
+| **RF-17** | Gestão Admin de PINs Experimentais (`XXX-XXX`), Códigos Diretos (`PROF`) e Mapa Resiliente | `EPIC-07` | `US-27` | `admin.py` | `admin_service.py`, `geo.py`, `email_sender.py` | `pages/admin/ExperimentPinsPage.jsx`, `pages/admin/LocationMapPage.jsx`, `services/api.js` | `test_admin_experiment_pins_and_map_bdd.py` | `VERIFIED` |
+| **RF-18** | Sandbox LLM Controlada (`GPT-4o` via PIN) & Isolamento Condição A | `EPIC-07` | `US-28` | `experiment.py`, `admin.py`, `content_editor.py`, `activities.py` | `experiment_sandbox_service.py` | `pages/ExperimentSandboxPage.jsx`, `pages/admin/ExperimentPinsPage.jsx` | `test_experiment_sandbox_and_condition_a_bdd.py` | `VERIFIED` |
 
 ---
 
@@ -54,7 +56,7 @@ A **Matriz de Rastreabilidade de Requisitos (Requirements Traceability Matrix - 
 | **RNF-04** | Concorrência e Tempo Real | `ADR-013`, `ADR-014` | Flask-SocketIO com eventos em salas dedicadas por turma | `backend/app/routes/chat.py`, `backend/app/__init__.py` | Testes de contratos e conexões síncronas | `VERIFIED` |
 | **RNF-05** | Integridade Transacional (ACID) | `ADR-004`, `ADR-006` | Transações atômicas `db.session.commit()`, `flag_modified` em JSONB | `backend/app/services/student_service.py` | `test_domain_rules.py` | `VERIFIED` |
 | **RNF-06** | Tolerância a Falhas & SRE | `ADR-021` | Circuit breaker e cascata multi-modelo (`flash-lite` -> `flash` -> `pro`) com timeout de 45s | `backend/app/services/ai_service.py` | `test_resilience_sre.py` (100% de passagem) | `VERIFIED` |
-| **RNF-07** | Privacidade e LGPD | `ADR-015` | Anonimização determinística de ranking estudantil (`Aluno #XXXX`) | `backend/app/services/ranking_service.py` | `test_ranking_anonymization.py` | `VERIFIED` |
+| **RNF-07** | Privacidade e LGPD | `ADR-015`, `ADR-025`, `ADR-026` | Anonimização determinística de ranking (`Aluno #XXXX`) e pseudonimização de PINs do experimento | `backend/app/services/ranking_service.py`, `backend/app/services/experiment_sandbox_service.py` | `test_ranking_anonymization.py`, `test_experiment_sandbox_and_condition_a_bdd.py` | `VERIFIED` |
 | **RNF-08** | Manutenibilidade & Arquitetura Limpa | `ADR-001` | Padrão Application Factory e Separação em Camadas (Hexagonal) | `backend/app/__init__.py`, `backend/app/domain/` | Testes herméticos isolados da infra | `VERIFIED` |
 | **RNF-09** | Usabilidade e Acessibilidade | `ADR-008`, `ADR-011` | Interface com semântica acessível, feedback imediato e contraste WCAG | `frontend/src/styles/`, `frontend/src/components/` | ESLint estático no CI frontend | `VERIFIED` |
 | **RNF-10** | Testabilidade e CI/CD | `ADR-018` | Pipeline GitHub Actions com Branch Protection e pre-push hook | `.github/workflows/ci.yml`, `.git/hooks/pre-push` | Suíte hermética passando no CI | `VERIFIED` |
@@ -77,6 +79,8 @@ Todos os testes herméticos que compõem o Quality Gate do CI/CD estão associad
 | **`test_game_elements_perspectives.py`** | 6 | RF-03, RF-04, RNF-08 | Dupla perspectiva pedagógica/estudantil dos elementos de gamificação (`US-24`). |
 | **`test_teacher_docs_telemetry_bdd.py`** | 4 | RF-16, RNF-01, RNF-07 | Telemetria científica de leitura/busca/votos de utilidade da Central Docente no `EventLog` e proteção JWT. |
 | **`test_teacher_docs_engine.test.js`** | 6 | RF-16, RNF-09, RNF-11 | Domínio OO Docs-as-Code: integridade Diátaxis, 9 chaves Wizard, busca `< 16ms` sem acentos e sanitização anti-ReDoS/LGPD. |
+| **`test_admin_experiment_pins_and_map_bdd.py`** | 5 | RF-17, RNF-01, RNF-07, RNF-08 | PINs experimentais `XXX-XXX`, pseudonimização LGPD (`ADR-025`), códigos diretos `PROF-XXXX-XXXX` com cadastro docente e mapa cache-first resiliente a falhas Nominatim. |
+| **`test_experiment_sandbox_and_condition_a_bdd.py`** | 6 | RF-18, RF-04, RNF-01, RNF-06, RNF-07 | Sandbox LLM `GPT-4o` por PIN (`ADR-026`), trava de 4 turnos, telemetria, exportação CSV/JSON sanitizada e bloqueio da IA no Passo 6 na Condição A. |
 
 ---
 

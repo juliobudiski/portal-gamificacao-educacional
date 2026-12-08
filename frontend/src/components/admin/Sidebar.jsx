@@ -68,6 +68,14 @@ function Sidebar() {
         </NavLink>
 
         <NavLink
+          to="/admin/experimento-pins"
+          className={({ isActive }) => `${baseLinkStyle} ${isActive ? activeLinkStyle : inactiveLinkStyle}`}
+        >
+          <Key className="mr-3 text-accent-teal" size={18} />
+          <span>Experimento & PINs</span>
+        </NavLink>
+
+        <NavLink
           to="/admin/users"
           className={({ isActive }) => `${baseLinkStyle} ${isActive ? activeLinkStyle : inactiveLinkStyle}`}
         >

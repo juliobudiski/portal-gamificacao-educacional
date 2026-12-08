@@ -58,10 +58,13 @@ api.interceptors.response.use(
             return Promise.reject(error);
         }
 
-        // 2. NUNCA redireciona se a chamada for de telemetria/log (/api/log) ou rota pública de contato (/api/contact)
+        // 2. NUNCA redireciona se a chamada for de telemetria/log (/api/log), rota pública de contato (/api/contact)
+        // ou rotas administrativas/experimento (tratadas localmente via Toast/Banner sem expulsar o usuário)
         const isExemptRoute = requestUrl.includes('/log') || 
                               requestUrl.includes('/contact') || 
-                              requestUrl.includes('/public');
+                              requestUrl.includes('/public') ||
+                              requestUrl.includes('/admin') ||
+                              requestUrl.includes('/experiment');
 
         if (isExemptRoute) {
             return Promise.reject(error);

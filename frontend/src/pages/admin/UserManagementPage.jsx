@@ -1,7 +1,9 @@
 // frontend/src/pages/admin/UserManagementPage.jsx
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { AuthContext } from '../../context/AuthContext';
-import { ChevronUp, ChevronDown, Pencil, Trash2, Save, X, Search } from 'lucide-react';
+import { useToast } from '../../context/ToastContext';
+import api from '../../services/api';
+import { ChevronUp, ChevronDown, Pencil, Trash2, Save, X, Search, FlaskConical } from 'lucide-react';
 import ConfirmationModal from '../../components/ConfirmationModal';
 /**
  * UserManagementPage
@@ -19,6 +21,7 @@ function UserManagementPage() {
   const [editFormData, setEditFormData] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
   const { user } = useContext(AuthContext);
+  const { showToast } = useToast();
   // Estado para controlar o Modal de Confirmação
   const [modalConfig, setModalConfig] = useState({
     isOpen: false,
@@ -27,25 +30,16 @@ function UserManagementPage() {
     title: '',
     message: ''
   });
-  // Lógica de busca e carregamento de dados (similar à página de dashboard)
+  // Lógica de busca e carregamento de dados
   useEffect(() => {
     const fetchUsers = async () => {
       setLoading(true);
       setError(null);
       try {
-        const token = user?.token;
-        if (!token) throw new Error("Token não encontrado.");
-
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/users`, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-
-        if (!response.ok) throw new Error('Falha ao buscar usuários.');
-
-        const data = await response.json();
-        setUsersList(data);
+        const response = await api.get('/admin/users');
+        setUsersList(response.data);
       } catch (e) {
-        setError(e.message);
+        setError(e.response?.data?.message || e.message || 'Falha ao buscar usuários.');
       } finally {
         setLoading(false);
       }
@@ -110,22 +104,12 @@ function UserManagementPage() {
 
   const handleSaveEdit = async () => {
     try {
-      const token = user?.token;
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/users/${editingUserId}`, {
-        method: 'PUT',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(editFormData)
-      });
-      
-      if (!response.ok) throw new Error('Falha ao atualizar usuário.');
-      
+      await api.put(`/admin/users/${editingUserId}`, editFormData);
       setUsersList(prev => prev.map(u => u.id === editingUserId ? { ...u, ...editFormData } : u));
       handleCancelEdit();
+      showToast('Usuário atualizado com sucesso.', 'success');
     } catch (e) {
-      alert(e.message);
+      showToast(e.response?.data?.message || e.message || 'Falha ao atualizar usuário.', 'error');
     }
   };
 
@@ -141,22 +125,34 @@ function UserManagementPage() {
 
   const executeDeleteUser = async () => {
     try {
-      const token = user?.token;
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/users/${modalConfig.itemId}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      
-      const responseData = await response.json();
-      if (!response.ok) {
-          throw new Error(responseData.message || 'Falha ao deletar usuário.');
-      }
-      
+      await api.delete(`/admin/users/${modalConfig.itemId}`);
       setUsersList(prev => prev.filter(u => u.id !== modalConfig.itemId));
+      showToast('Usuário removido com sucesso.', 'success');
     } catch (e) {
-      alert(e.message);
+      showToast(e.response?.data?.message || e.message || 'Falha ao deletar usuário.', 'error');
     } finally {
       setModalConfig({ ...modalConfig, isOpen: false });
+    }
+  };
+
+  const handleToggleExperimentMode = async (userItem) => {
+    const nextValue = !userItem.onboarding_status?.experiment_mode;
+    try {
+      const response = await api.patch(`/admin/users/${userItem.id}/experiment-mode`, {
+        experiment_mode: nextValue,
+      });
+      const updatedUser = response.data?.user;
+      if (updatedUser) {
+        setUsersList(prev => prev.map(u => (u.id === userItem.id ? updatedUser : u)));
+      }
+      showToast(
+        nextValue
+          ? `Modo Piloto (Condição A) ativado para ${userItem.name}.`
+          : `Modo Piloto (Condição A) desativado para ${userItem.name}.`,
+        'info'
+      );
+    } catch (e) {
+      showToast(e.response?.data?.message || 'Falha ao alternar Modo Piloto.', 'error');
     }
   };
 
@@ -203,7 +199,7 @@ function UserManagementPage() {
             </thead>
             <tbody className="divide-y divide-border-color">
               {sortedUsers.map((userItem) => (
-                <tr key={userItem.id} className={`transition-colors ${editingUserId === userItem.id ? 'bg-accent-teal/5' : 'hover:bg-hover-bg-color0'}`}>
+                <tr key={userItem.id} className={`transition-colors ${editingUserId === userItem.id ? 'bg-accent-teal/5' : 'hover:bg-hover-bg-color'}`}>
                   {editingUserId === userItem.id ? (
                     <>
                       <td className="py-4 px-4 text-sm font-bold text-accent-yellow">{userItem.id}</td>
@@ -221,10 +217,31 @@ function UserManagementPage() {
                   ) : (
                     <>
                       <td className="py-4 px-4 text-sm font-medium text-accent-yellow">{userItem.id}</td>
-                      <td className="py-4 px-4 text-sm text-primary-text">{userItem.name}</td>
+                      <td className="py-4 px-4 text-sm text-primary-text">
+                        <span>{userItem.name}</span>
+                        {userItem.onboarding_status?.experiment_mode && (
+                          <span className="ml-2 px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                            Piloto Cond. A
+                          </span>
+                        )}
+                      </td>
                       <td className="py-4 px-4 text-sm text-secondary-text">{userItem.email}</td>
                       <td className="py-4 px-4 text-sm text-primary-text">{userItem.role}</td>
-                      <td className="py-4 px-4 flex justify-end space-x-2">
+                      <td className="py-4 px-4 flex justify-end items-center space-x-2">
+                        {userItem.role === 'professor' && (
+                          <button
+                            onClick={() => handleToggleExperimentMode(userItem)}
+                            title="Alternar Modo Piloto (Condição A — trava IA Passo 6)"
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 border transition-colors ${
+                              userItem.onboarding_status?.experiment_mode
+                                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                                : 'border-border-color text-secondary-text hover:text-primary-text'
+                            }`}
+                          >
+                            <FlaskConical size={14} />
+                            {userItem.onboarding_status?.experiment_mode ? 'Piloto Ativo' : 'Modo Piloto'}
+                          </button>
+                        )}
                         <button onClick={() => handleEditClick(userItem)} className="p-2 hover:bg-yellow-500/20 rounded"><Pencil size={18} className="text-yellow-400" /></button>
                         <button onClick={() => handleDeleteUserClick(userItem.id, userItem.name)} className="p-2 hover:bg-red-500/20 rounded"><Trash2 size={18} className="text-red-400" /></button>
                       </td>
