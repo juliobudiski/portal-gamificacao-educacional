@@ -415,7 +415,7 @@ function UserProfilePage() {
                 <FaUser /> Perfil & Avatares
               </button>
 
-              {user.role === 'professor' && (
+              {(user.role === 'professor' || user.role === 'admin') && (
                 <button
                   onClick={() => setActiveTab('ai_config')}
                   className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold transition-all ${
@@ -549,7 +549,7 @@ function UserProfilePage() {
             )}
 
             {/* TAB 2: INTEGRAÇÕES DE IA (PROFESSOR - BYOK) */}
-            {activeTab === 'ai_config' && user.role === 'professor' && (
+            {activeTab === 'ai_config' && (user.role === 'professor' || user.role === 'admin') && (
               <div className="bg-secondary-bg p-6 sm:p-8 rounded-3xl border border-border-color shadow-xl space-y-6 animate-fade-in">
                 <div className="border-b border-border-color pb-4">
                   <h3 className="text-xl font-bold text-primary-text flex items-center gap-2">
