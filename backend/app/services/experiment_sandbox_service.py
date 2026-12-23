@@ -83,8 +83,8 @@ DECISION_LOG_KEYS = ("accepted", "modified", "rejected")
 class GeminiChatAdapter:
     """Adaptador dedicado e isolado para a API oficial Google Gemini com rotação de chaves e modelo consistente."""
 
-    MODEL = os.environ.get("GEMINI_SANDBOX_MODEL", "gemini-2.5-flash")
-    PREFERRED_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash")
+    MODEL = os.environ.get("GEMINI_SANDBOX_MODEL", "gemini-2.5-flash-lite")
+    PREFERRED_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
     TEMPERATURE = 0.7
     _resolved_model_cache = None
 
@@ -121,7 +121,7 @@ class GeminiChatAdapter:
             resp = requests.get(
                 "https://generativelanguage.googleapis.com/v1beta/models",
                 headers={"x-goog-api-key": api_key},
-                timeout=10,
+                timeout=5,
             )
             if resp.status_code == 200:
                 models = resp.json().get("models") or []
@@ -177,7 +177,7 @@ class GeminiChatAdapter:
                         "Content-Type": "application/json",
                     },
                     json=body,
-                    timeout=60,
+                    timeout=20,
                 )
                 latency_ms = round((time.perf_counter() - t0) * 1000, 2)
             except requests.exceptions.RequestException as exc:
