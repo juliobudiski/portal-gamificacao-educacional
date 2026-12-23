@@ -81,30 +81,68 @@ DECISION_LOG_KEYS = ("accepted", "modified", "rejected")
 
 
 class GeminiChatAdapter:
-    """Adaptador dedicado e isolado para a API oficial Google Gemini (modelo fixo gemini-2.5-flash)."""
+    """Adaptador dedicado e isolado para a API oficial Google Gemini com rotação de chaves e modelo consistente."""
 
     MODEL = os.environ.get("GEMINI_SANDBOX_MODEL", "gemini-2.5-flash")
+    PREFERRED_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash")
     TEMPERATURE = 0.7
+    _resolved_model_cache = None
 
     @staticmethod
-    def resolve_api_key():
-        env_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-        if env_key:
-            return env_key
-        gemini_col = getattr(User, "gemini_api_key", None)
-        if gemini_col is not None:
-            admin_with_key = User.query.filter(
-                User.role == "admin",
-                gemini_col.isnot(None)
-            ).first()
-            if admin_with_key and (getattr(admin_with_key, "gemini_api_key", None) or "").strip():
-                return admin_with_key.gemini_api_key.strip()
-        return None
+    def _parse_keys(raw_value):
+        if not raw_value:
+            return []
+        return [k.strip() for k in re.split(r"[\s,;]+", str(raw_value)) if k.strip()]
 
     @classmethod
-    def complete(cls, messages):
-        api_key = cls.resolve_api_key()
-        if not api_key:
+    def resolve_api_keys(cls):
+        keys = cls._parse_keys(os.environ.get("GEMINI_API_KEY"))
+        gemini_col = getattr(User, "gemini_api_key", None)
+        if gemini_col is not None:
+            admins = User.query.filter(User.role == "admin", gemini_col.isnot(None)).all()
+            for admin in admins:
+                for k in cls._parse_keys(getattr(admin, "gemini_api_key", None)):
+                    if k not in keys:
+                        keys.append(k)
+        return keys
+
+    @classmethod
+    def resolve_api_key(cls):
+        keys = cls.resolve_api_keys()
+        return keys[0] if keys else None
+
+    @classmethod
+    def resolve_model(cls, api_key, preferred_model=None):
+        if preferred_model:
+            return preferred_model
+        if cls._resolved_model_cache:
+            return cls._resolved_model_cache
+        try:
+            resp = requests.get(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                headers={"x-goog-api-key": api_key},
+                timeout=10,
+            )
+            if resp.status_code == 200:
+                models = resp.json().get("models") or []
+                supported = [
+                    m["name"].replace("models/", "")
+                    for m in models
+                    if "generateContent" in (m.get("supportedGenerationMethods") or [])
+                    and "gemini" in m.get("name", "").lower()
+                ]
+                if supported:
+                    chosen = next((p for p in cls.PREFERRED_MODELS if p in supported), supported[0])
+                    cls._resolved_model_cache = chosen
+                    return chosen
+        except requests.exceptions.RequestException:
+            pass
+        return cls.MODEL
+
+    @classmethod
+    def complete(cls, messages, locked_model=None):
+        api_keys = cls.resolve_api_keys()
+        if not api_keys:
             return None, {"message": "Chave GEMINI_API_KEY não configurada no servidor."}, 503
 
         system_parts = []
@@ -125,51 +163,63 @@ class GeminiChatAdapter:
         if system_parts:
             body["systemInstruction"] = {"parts": system_parts}
 
-        api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{cls.MODEL}:generateContent"
-        t0 = time.perf_counter()
-        try:
-            resp = requests.post(
-                api_url,
-                headers={
-                    "x-goog-api-key": api_key,
-                    "Content-Type": "application/json",
-                },
-                json=body,
-                timeout=60,
-            )
-            latency_ms = round((time.perf_counter() - t0) * 1000, 2)
-        except requests.exceptions.RequestException as exc:
-            current_app.logger.error(f"[GeminiChatAdapter] Erro de rede/timeout: {exc}")
-            return None, {"message": "Falha ao comunicar com a API do Gemini. Nenhum turno foi consumido."}, 502
+        last_err = ({"message": "Falha ao comunicar com a API do Gemini. Nenhum turno foi consumido."}, 502)
 
-        if resp.status_code != 200:
-            current_app.logger.error(f"[GeminiChatAdapter] HTTP {resp.status_code} do Gemini: {resp.text[:300]}")
-            return None, {"message": f"Erro da API Gemini (HTTP {resp.status_code}). Nenhum turno foi consumido."}, 502
+        for idx, api_key in enumerate(api_keys):
+            model_name = cls.resolve_model(api_key, preferred_model=locked_model)
+            api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            t0 = time.perf_counter()
+            try:
+                resp = requests.post(
+                    api_url,
+                    headers={
+                        "x-goog-api-key": api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json=body,
+                    timeout=60,
+                )
+                latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+            except requests.exceptions.RequestException as exc:
+                current_app.logger.error(f"[GeminiChatAdapter] Erro de rede/timeout (chave #{idx + 1}): {exc}")
+                last_err = ({"message": "Falha ao comunicar com a API do Gemini. Nenhum turno foi consumido."}, 502)
+                continue
 
-        try:
-            payload = resp.json()
-            candidates = payload.get("candidates") or []
-            parts = candidates[0]["content"]["parts"]
-            assistant_text = "".join(p.get("text", "") for p in parts).strip()
-            if not assistant_text:
-                raise ValueError("Texto vazio retornado pelo Gemini")
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
-            current_app.logger.error(f"[GeminiChatAdapter] Payload inesperado: {exc}")
-            return None, {"message": "Resposta inválida recebida da API Gemini."}, 502
+            if resp.status_code in (401, 403, 429) and idx + 1 < len(api_keys):
+                current_app.logger.warning(f"[GeminiChatAdapter] HTTP {resp.status_code} na chave #{idx + 1}; tentando próxima chave.")
+                last_err = ({"message": f"Erro da API Gemini (HTTP {resp.status_code}). Nenhum turno foi consumido."}, 502)
+                continue
 
-        usage = payload.get("usageMetadata") or {}
-        prompt_tokens = int(usage.get("promptTokenCount") or 0)
-        completion_tokens = int(usage.get("candidatesTokenCount") or 0)
-        total_tokens = int(usage.get("totalTokenCount") or (prompt_tokens + completion_tokens))
-        return {
-            "content": assistant_text,
-            "model": payload.get("modelVersion") or cls.MODEL,
-            "system_fingerprint": payload.get("responseId"),
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": total_tokens,
-            "latency_ms": latency_ms,
-        }, None, 200
+            if resp.status_code != 200:
+                current_app.logger.error(f"[GeminiChatAdapter] HTTP {resp.status_code} do Gemini: {resp.text[:300]}")
+                return None, {"message": f"Erro da API Gemini (HTTP {resp.status_code}). Nenhum turno foi consumido."}, 502
+
+            try:
+                payload = resp.json()
+                candidates = payload.get("candidates") or []
+                parts = candidates[0]["content"]["parts"]
+                assistant_text = "".join(p.get("text", "") for p in parts).strip()
+                if not assistant_text:
+                    raise ValueError("Texto vazio retornado pelo Gemini")
+            except (ValueError, KeyError, IndexError, TypeError) as exc:
+                current_app.logger.error(f"[GeminiChatAdapter] Payload inesperado: {exc}")
+                return None, {"message": "Resposta inválida recebida da API Gemini."}, 502
+
+            usage = payload.get("usageMetadata") or {}
+            prompt_tokens = int(usage.get("promptTokenCount") or 0)
+            completion_tokens = int(usage.get("candidatesTokenCount") or 0)
+            total_tokens = int(usage.get("totalTokenCount") or (prompt_tokens + completion_tokens))
+            return {
+                "content": assistant_text,
+                "model": payload.get("modelVersion") or model_name,
+                "system_fingerprint": payload.get("responseId"),
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
+                "latency_ms": latency_ms,
+            }, None, 200
+
+        return None, last_err[0], last_err[1]
 
 
 # Alias de retrocompatibilidade para testes existentes
@@ -332,7 +382,8 @@ class ExperimentSandboxService:
             messages.append({"role": "assistant", "content": past.get("assistant_response", "")})
         messages.append({"role": "user", "content": clean_prompt})
 
-        ai_result, err, err_status = OpenAIChatAdapter.complete(messages)
+        locked_model = session_data["turns"][0].get("model") if session_data["turns"] else None
+        ai_result, err, err_status = OpenAIChatAdapter.complete(messages, locked_model=locked_model)
         if err:
             return None, err, err_status
 

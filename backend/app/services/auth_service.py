@@ -489,19 +489,46 @@ class AuthService:
 
     @staticmethod
     def test_api_key(data):
-        import google.generativeai as genai
-        
-        if 'gemini_api_key' in data and data['gemini_api_key']:
-            try:
-                genai.configure(api_key=data['gemini_api_key'])
-                model = genai.GenerativeModel('models/gemini-2.5-flash-lite')
-                response = model.generate_content("Responda com 'OK'", generation_config={"max_output_tokens": 10})
-                if not response.text:
-                    raise Exception("Resposta vazia da API.")
-            except Exception as e:
-                current_app.logger.warning(f"Falha na validação da chave Gemini: {str(e)}")
-                return None, {"message": "Chave da API Gemini é inválida ou não tem permissão."}, 400
-                
+        import re
+        import requests
+
+        raw_keys = (data.get('gemini_api_key') or '').strip()
+        if raw_keys:
+            keys = [k.strip() for k in re.split(r'[\s,;]+', raw_keys) if k.strip()]
+            valid_count = 0
+            selected_model = None
+            preferred = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-1.5-flash']
+
+            for key in keys:
+                try:
+                    resp = requests.get(
+                        'https://generativelanguage.googleapis.com/v1beta/models',
+                        headers={'x-goog-api-key': key},
+                        timeout=15,
+                    )
+                    if resp.status_code != 200:
+                        continue
+                    models = resp.json().get('models') or []
+                    supported = [
+                        m['name'].replace('models/', '')
+                        for m in models
+                        if 'generateContent' in (m.get('supportedGenerationMethods') or [])
+                        and 'gemini' in m.get('name', '').lower()
+                    ]
+                    if supported:
+                        valid_count += 1
+                        if not selected_model:
+                            selected_model = next((p for p in preferred if p in supported), supported[0])
+                except Exception as e:
+                    current_app.logger.warning(f"Falha ao validar uma das chaves Gemini: {str(e)}")
+
+            if valid_count == 0:
+                return None, {"message": "Nenhuma chave Gemini informada é válida ou tem permissão para generateContent."}, 400
+            return {
+                "message": f"{valid_count}/{len(keys)} chave(s) Gemini válida(s). Modelo selecionado: {selected_model}.",
+                "selected_model": selected_model,
+            }, None, 200
+
         # Futuramente pode adicionar teste para OpenAI aqui se necessário
 
         return {"message": "Chave válida."}, None, 200

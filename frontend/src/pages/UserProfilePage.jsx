@@ -564,7 +564,7 @@ function UserProfilePage() {
                   {/* Chave Gemini */}
                   <div className="space-y-2">
                     <label className="block text-xs font-bold uppercase tracking-wider text-primary-text">
-                      Chave da API Google Gemini
+                      Chave(s) da API Google Gemini (separe múltiplas chaves por vírgula para rotação automática)
                     </label>
                     <div className="relative">
                       <input
