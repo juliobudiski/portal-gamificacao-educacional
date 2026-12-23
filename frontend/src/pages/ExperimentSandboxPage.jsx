@@ -128,11 +128,7 @@ function ExperimentSandboxPage() {
     if (payload.decision_log) {
       setDecisionLogForm((prev) => ({ ...prev, ...payload.decision_log }));
     }
-    if ((payload.turns || []).length === 0) {
-      setPromptInput(payload.initial_prompt || '');
-    } else {
-      setPromptInput('');
-    }
+    setPromptInput('');
     lastResponseAtRef.current = Date.now();
   }, []);
 
@@ -216,10 +212,9 @@ function ExperimentSandboxPage() {
     e.preventDefault();
     if (!sessionState || sendingTurn) return;
 
-    const isFirstTurn = (sessionState.turns || []).length === 0;
-    const textToSend = isFirstTurn ? sessionState.initial_prompt : promptInput.trim();
+    const textToSend = promptInput.trim();
     if (!textToSend) {
-      showToast('Digite seu refinamento antes de enviar.', 'info');
+      showToast('Digite seu prompt antes de enviar.', 'info');
       return;
     }
 
@@ -233,7 +228,7 @@ function ExperimentSandboxPage() {
       );
       applyServerPayload(res.data);
     } catch (err) {
-      showToast(err.response?.data?.message || 'Erro ao enviar turno ao GPT-4o.', 'error');
+      showToast(err.response?.data?.message || 'Erro ao enviar turno ao Gemini.', 'error');
     } finally {
       setSendingTurn(false);
     }
@@ -357,7 +352,7 @@ function ExperimentSandboxPage() {
             <div>
               <h1 className="text-2xl font-extrabold">Sandbox LLM Experimental</h1>
               <p className="text-xs text-secondary-text">
-                Condição B (GPT-4o) • Protocolo Piloto CAAE nº 95975526.9.0000.0104
+                Condição B (Gemini) • Protocolo Piloto CAAE nº 95975526.9.0000.0104
               </p>
             </div>
           </div>
@@ -367,7 +362,7 @@ function ExperimentSandboxPage() {
               <strong className="text-primary-text">Como funciona:</strong> informe seu PIN individual de 6 dígitos (formato <code className="text-accent-teal font-mono">XXX-XXX</code>).
             </p>
             <p className="text-xs">
-              O Prompt Inicial do seu cenário será pré-carregado automaticamente no Turno 1, com limite de até <strong>4 turnos</strong> de diálogo e salvamento automático server-side.
+              Você elaborará seu próprio prompt no Turno 1 a partir das diretrizes do cenário, com limite de até <strong>4 turnos</strong> de diálogo e salvamento automático server-side.
             </p>
           </div>
 
@@ -432,10 +427,10 @@ function ExperimentSandboxPage() {
           </span>
           <div>
             <h1 className="font-bold text-sm sm:text-base leading-tight">
-              {scenarioMeta?.title} — Sandbox GPT-4o
+              {scenarioMeta?.title} — Sandbox Gemini
             </h1>
             <p className="text-xs text-secondary-text">
-              PIN {session?.pin} • Modelo fixo <code className="text-accent-teal">gpt-4o</code> (temp 0.7)
+              PIN {session?.pin} • Modelo fixo <code className="text-accent-teal">Gemini</code> (temp 0.7)
             </p>
           </div>
         </div>
@@ -497,12 +492,17 @@ function ExperimentSandboxPage() {
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
             {turns.length === 0 && (
-              <div className="bg-secondary-bg border border-dashed border-accent-teal/40 rounded-2xl p-5 text-sm text-secondary-text space-y-2">
-                <p className="font-bold text-primary-text">Turno 1 Pré-Carregado (Apêndice B)</p>
-                <p>
-                  O prompt oficial do seu cenário já está pronto no campo abaixo. Clique em{' '}
-                  <strong className="text-accent-teal">Enviar Prompt Inicial</strong> para obter a primeira resposta e depois faça até 3 refinamentos livres.
+              <div className="bg-secondary-bg border border-dashed border-accent-teal/40 rounded-2xl p-5 text-sm text-secondary-text space-y-2.5">
+                <p className="font-bold text-primary-text">Dicas para elaborar seu Prompt Inicial (Turno 1)</p>
+                <p className="text-xs">
+                  Elabore seu próprio prompt com base no cenário recebido (clique em <strong className="text-primary-text">Ver Cenário Completo</strong> no topo se precisar consultar os detalhes). Para obter uma resposta mais útil, considere mencionar:
                 </p>
+                <ul className="list-disc pl-5 space-y-1 text-xs">
+                  <li>O contexto da turma (disciplina, tamanho, perfil motivacional e duração da aula);</li>
+                  <li>O objetivo de aprendizagem principal;</li>
+                  <li>A infraestrutura e os recursos disponíveis;</li>
+                  <li>As restrições pedagógicas ou riscos que você deseja evitar.</li>
+                </ul>
               </div>
             )}
 
@@ -531,7 +531,7 @@ function ExperimentSandboxPage() {
                 >
                   <div className="max-w-[94%] bg-secondary-bg border border-border-color rounded-2xl rounded-tl-sm px-4 py-3 text-sm space-y-3 shadow-sm">
                     <div className="flex items-center justify-between gap-2 text-[11px] text-secondary-text border-b border-border-color pb-1.5">
-                      <span className="font-bold text-accent-purple">GPT-4o ({turn.model})</span>
+                      <span className="font-bold text-accent-purple">Gemini ({turn.model})</span>
                       <span>{(turn.latency_ms / 1000).toFixed(1)}s • {turn.total_tokens} tokens</span>
                     </div>
 
@@ -587,22 +587,19 @@ function ExperimentSandboxPage() {
               <>
                 <textarea
                   value={promptInput}
-                  readOnly={isFirstTurn}
                   onChange={(e) => setPromptInput(e.target.value)}
                   rows={isFirstTurn ? 5 : 3}
                   placeholder={
                     isFirstTurn
-                      ? ''
+                      ? 'Escreva aqui seu prompt inicial descrevendo o contexto da turma, objetivo e restrições (Turno 1 de 4)...'
                       : `Escreva seu refinamento livre (Turno ${turnsUsed + 1} de ${maxTurns})...`
                   }
-                  className={`w-full bg-primary-bg border border-border-color rounded-xl p-3 text-sm text-primary-text outline-none focus:ring-2 focus:ring-accent-teal custom-scrollbar ${
-                    isFirstTurn ? 'opacity-90 cursor-default' : ''
-                  }`}
+                  className="w-full bg-primary-bg border border-border-color rounded-xl p-3 text-sm text-primary-text outline-none focus:ring-2 focus:ring-accent-teal custom-scrollbar"
                 />
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[11px] text-secondary-text">
                     {isFirstTurn
-                      ? 'Prompt oficial do Apêndice B pronto para envio.'
+                      ? 'Elabore seu prompt inicial (Turno 1) e depois faça até 3 refinamentos.'
                       : `Restam ${maxTurns - turnsUsed} turno(s) de refinamento.`}
                   </span>
                   <button

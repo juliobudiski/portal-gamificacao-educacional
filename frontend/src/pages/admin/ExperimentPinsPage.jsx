@@ -395,7 +395,7 @@ function ExperimentPinsPage() {
                   className="w-full bg-primary-bg border border-border-color rounded-xl px-3.5 py-2.5 text-sm text-primary-text focus:ring-2 focus:ring-accent-teal outline-none"
                 >
                   <option value="PORTAL">Inicia no Portal GamificaEdu</option>
-                  <option value="LLM">Inicia na Sandbox LLM (GPT-4o)</option>
+                  <option value="LLM">Inicia na Sandbox LLM (Gemini)</option>
                 </select>
               </div>
 
@@ -438,7 +438,14 @@ function ExperimentPinsPage() {
           <div className="bg-secondary-bg border border-border-color rounded-2xl shadow-md overflow-hidden">
             <div className="p-4 border-b border-border-color flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-bold text-lg">PINs Emitidos</h3>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopy(`${window.location.origin}/experimento/sandbox`, 'Link da Sandbox LLM')}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-accent-teal/50 bg-accent-teal/10 text-accent-teal hover:bg-accent-teal/20 flex items-center gap-1.5"
+                >
+                  <Link2 size={13} /> Copiar Link da Sandbox LLM
+                </button>
                 <button
                   onClick={() => handleExportExperiment('json')}
                   disabled={Boolean(exportingFormat)}
@@ -742,7 +749,7 @@ function ExperimentPinsPage() {
               {/* Turnos GPT-4o */}
               <div className="space-y-3">
                 <h4 className="font-bold text-accent-teal uppercase text-xs tracking-wider">
-                  Transcrição GPT-4o ({(inspectedSession.session_data?.turns || []).length} turnos)
+                  Transcrição Gemini ({(inspectedSession.session_data?.turns || []).length} turnos)
                 </h4>
                 {(inspectedSession.session_data?.turns || []).length === 0 ? (
                   <p className="text-secondary-text text-xs">Nenhum turno enviado até o momento.</p>
@@ -760,7 +767,7 @@ function ExperimentPinsPage() {
                         <p className="whitespace-pre-wrap text-xs mt-0.5">{t.user_prompt}</p>
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold text-accent-purple">GPT-4o:</span>
+                        <span className="text-[11px] font-bold text-accent-purple">Gemini:</span>
                         <p className="whitespace-pre-wrap text-xs mt-0.5 text-secondary-text">{t.assistant_response}</p>
                       </div>
                     </div>

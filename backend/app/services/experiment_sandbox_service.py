@@ -80,73 +80,100 @@ ARTIFACT_KEYS = (
 DECISION_LOG_KEYS = ("accepted", "modified", "rejected")
 
 
-class OpenAIChatAdapter:
-    """Adaptador dedicado e isolado para a API oficial OpenAI (modelo fixo gpt-4o)."""
+class GeminiChatAdapter:
+    """Adaptador dedicado e isolado para a API oficial Google Gemini (modelo fixo gemini-2.5-flash)."""
 
-    API_URL = "https://api.openai.com/v1/chat/completions"
-    MODEL = "gpt-4o"
+    MODEL = os.environ.get("GEMINI_SANDBOX_MODEL", "gemini-2.5-flash")
     TEMPERATURE = 0.7
 
     @staticmethod
     def resolve_api_key():
-        env_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+        env_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
         if env_key:
             return env_key
-        admin_with_key = User.query.filter(
-            User.role == "admin",
-            User.openai_api_key.isnot(None)
-        ).first()
-        if admin_with_key and (admin_with_key.openai_api_key or "").strip():
-            return admin_with_key.openai_api_key.strip()
+        gemini_col = getattr(User, "gemini_api_key", None)
+        if gemini_col is not None:
+            admin_with_key = User.query.filter(
+                User.role == "admin",
+                gemini_col.isnot(None)
+            ).first()
+            if admin_with_key and (getattr(admin_with_key, "gemini_api_key", None) or "").strip():
+                return admin_with_key.gemini_api_key.strip()
         return None
 
     @classmethod
     def complete(cls, messages):
         api_key = cls.resolve_api_key()
         if not api_key:
-            return None, {"message": "Chave OPENAI_API_KEY não configurada no servidor."}, 503
+            return None, {"message": "Chave GEMINI_API_KEY não configurada no servidor."}, 503
 
+        system_parts = []
+        contents = []
+        for msg in messages:
+            role = msg.get("role")
+            text = str(msg.get("content") or "")
+            if role == "system":
+                system_parts.append({"text": text})
+            else:
+                gemini_role = "model" if role == "assistant" else "user"
+                contents.append({"role": gemini_role, "parts": [{"text": text}]})
+
+        body = {
+            "contents": contents,
+            "generationConfig": {"temperature": cls.TEMPERATURE},
+        }
+        if system_parts:
+            body["systemInstruction"] = {"parts": system_parts}
+
+        api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{cls.MODEL}:generateContent"
         t0 = time.perf_counter()
         try:
             resp = requests.post(
-                cls.API_URL,
+                api_url,
                 headers={
-                    "Authorization": f"Bearer {api_key}",
+                    "x-goog-api-key": api_key,
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": cls.MODEL,
-                    "temperature": cls.TEMPERATURE,
-                    "messages": messages,
-                },
+                json=body,
                 timeout=60,
             )
             latency_ms = round((time.perf_counter() - t0) * 1000, 2)
         except requests.exceptions.RequestException as exc:
-            current_app.logger.error(f"[OpenAIChatAdapter] Erro de rede/timeout: {exc}")
-            return None, {"message": "Falha ao comunicar com a API da OpenAI. Nenhum turno foi consumido."}, 502
+            current_app.logger.error(f"[GeminiChatAdapter] Erro de rede/timeout: {exc}")
+            return None, {"message": "Falha ao comunicar com a API do Gemini. Nenhum turno foi consumido."}, 502
 
         if resp.status_code != 200:
-            current_app.logger.error(f"[OpenAIChatAdapter] HTTP {resp.status_code} da OpenAI: {resp.text[:300]}")
-            return None, {"message": f"Erro da API OpenAI (HTTP {resp.status_code}). Nenhum turno foi consumido."}, 502
+            current_app.logger.error(f"[GeminiChatAdapter] HTTP {resp.status_code} do Gemini: {resp.text[:300]}")
+            return None, {"message": f"Erro da API Gemini (HTTP {resp.status_code}). Nenhum turno foi consumido."}, 502
 
         try:
             payload = resp.json()
-            assistant_text = payload["choices"][0]["message"]["content"]
+            candidates = payload.get("candidates") or []
+            parts = candidates[0]["content"]["parts"]
+            assistant_text = "".join(p.get("text", "") for p in parts).strip()
+            if not assistant_text:
+                raise ValueError("Texto vazio retornado pelo Gemini")
         except (ValueError, KeyError, IndexError, TypeError) as exc:
-            current_app.logger.error(f"[OpenAIChatAdapter] Payload inesperado: {exc}")
-            return None, {"message": "Resposta inválida recebida da API OpenAI."}, 502
+            current_app.logger.error(f"[GeminiChatAdapter] Payload inesperado: {exc}")
+            return None, {"message": "Resposta inválida recebida da API Gemini."}, 502
 
-        usage = payload.get("usage") or {}
+        usage = payload.get("usageMetadata") or {}
+        prompt_tokens = int(usage.get("promptTokenCount") or 0)
+        completion_tokens = int(usage.get("candidatesTokenCount") or 0)
+        total_tokens = int(usage.get("totalTokenCount") or (prompt_tokens + completion_tokens))
         return {
             "content": assistant_text,
-            "model": payload.get("model") or cls.MODEL,
-            "system_fingerprint": payload.get("system_fingerprint"),
-            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-            "completion_tokens": int(usage.get("completion_tokens") or 0),
-            "total_tokens": int(usage.get("total_tokens") or 0),
+            "model": payload.get("modelVersion") or cls.MODEL,
+            "system_fingerprint": payload.get("responseId"),
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total_tokens,
             "latency_ms": latency_ms,
         }, None, 200
+
+
+# Alias de retrocompatibilidade para testes existentes
+OpenAIChatAdapter = GeminiChatAdapter
 
 
 class ExperimentSandboxService:
