@@ -84,17 +84,17 @@ class TestExperimentSandboxBDD:
 
             def json(self):
                 return {
-                    "model": "gpt-4o-2024-08-06",
-                    "system_fingerprint": "fp_abc123",
-                    "usage": {"prompt_tokens": 120, "completion_tokens": 250, "total_tokens": 370},
-                    "choices": [{"message": {"content": "Sugestão gamificada de TDD sem placar bruto."}}],
+                    "modelVersion": "gemini-2.5-flash",
+                    "responseId": "fp_abc123",
+                    "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 250, "totalTokenCount": 370},
+                    "candidates": [{"content": {"parts": [{"text": "Sugestão gamificada de TDD sem placar bruto."}]}}],
                 }
 
         def fake_post(url, headers=None, json=None, timeout=None):
             captured_calls.append({"url": url, "json": json, "timeout": timeout})
             return FakeResponse()
 
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-test-123")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-123")
         monkeypatch.setattr("app.services.experiment_sandbox_service.requests.post", fake_post)
 
         for turn in range(1, 5):
@@ -111,8 +111,8 @@ class TestExperimentSandboxBDD:
             assert chat_data["turn"]["thinking_time_ms"] >= 0
 
         assert len(captured_calls) == 4
-        assert captured_calls[0]["json"]["model"] == "gpt-4o"
-        assert captured_calls[0]["json"]["temperature"] == 0.7
+        assert "gemini-2.5-flash" in captured_calls[0]["url"]
+        assert captured_calls[0]["json"]["generationConfig"]["temperature"] == 0.7
 
         fifth_res = client.post(
             "/api/experiment/sandbox/chat",
@@ -135,7 +135,7 @@ class TestExperimentSandboxBDD:
         def fake_timeout(*args, **kwargs):
             raise requests.exceptions.Timeout("OpenAI timeout")
 
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-test-123")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-123")
         monkeypatch.setattr("app.services.experiment_sandbox_service.requests.post", fake_timeout)
 
         res = client.post(
@@ -163,13 +163,13 @@ class TestExperimentSandboxBDD:
 
             def json(self):
                 return {
-                    "model": "gpt-4o-2024-08-06",
-                    "system_fingerprint": "fp_xyz",
-                    "usage": {"prompt_tokens": 50, "completion_tokens": 60, "total_tokens": 110},
-                    "choices": [{"message": {"content": "Resposta 1"}}],
+                    "modelVersion": "gemini-2.5-flash",
+                    "responseId": "fp_xyz",
+                    "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 60, "totalTokenCount": 110},
+                    "candidates": [{"content": {"parts": [{"text": "Resposta 1"}]}}],
                 }
 
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-test-123")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-123")
         monkeypatch.setattr("app.services.experiment_sandbox_service.requests.post", lambda *a, **kw: FakeResponse())
 
         assert client.post("/api/experiment/sandbox/chat", data=json.dumps({"prompt": "Prompt 1"}), headers=headers).status_code == 200
