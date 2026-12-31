@@ -87,38 +87,53 @@ jobs:
           npm run build
 
       - name: Setup SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
+          if [ -z "$VPS_KNOWN_HOSTS" ]; then
+            echo "::error::Secret VPS_KNOWN_HOSTS não configurado. Cadastre o fingerprint SSH pinado da VPS antes do deploy."
+            exit 1
+          fi
           mkdir -p ~/.ssh
-          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_vps
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_vps
           chmod 600 ~/.ssh/id_vps
-          ssh-keyscan -p ${{ secrets.VPS_PORT }} ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
 
       - name: Sync Files to VPS
         run: |
-          rsync -avz --delete -e "ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps" \
+          rsync -avz --delete -e "ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps -o StrictHostKeyChecking=yes -o BatchMode=yes" \
             backend/ ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/gamificaedu/backend/
-          
-          rsync -avz --delete -e "ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps" \
+
+          rsync -avz --delete -e "ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps -o StrictHostKeyChecking=yes -o BatchMode=yes" \
             frontend/dist/ ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/gamificaedu/frontend/dist/
+
+          rsync -avz -e "ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps -o StrictHostKeyChecking=yes -o BatchMode=yes" \
+            scripts/check_experiment_readiness.py ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/gamificaedu/scripts/check_experiment_readiness.py
 
       - name: Restart Web Service
         run: |
-          ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} "
+          ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps -o StrictHostKeyChecking=yes -o BatchMode=yes ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} "
             docker cp /opt/gamificaedu/backend gamificaedu-web:/app/ && \
+            docker exec gamificaedu-web mkdir -p /app/scripts && \
+            docker cp /opt/gamificaedu/scripts/check_experiment_readiness.py gamificaedu-web:/app/scripts/check_experiment_readiness.py && \
             docker restart gamificaedu-web
           "
 
       - name: Post-Deploy Health Check
         run: |
           echo "Verificando disponibilidade do serviço pós-deploy..."
-          ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} "
-            for i in {1..10}; do
-              if curl -s -f http://localhost:5000/api/contact/health 2>/dev/null || curl -s -f http://localhost:5000/api/health 2>/dev/null || curl -s -f http://localhost:5000/ 2>/dev/null; then
-                echo '✅ Serviço web respondendo adequadamente!'
+          ssh -p ${{ secrets.VPS_PORT }} -i ~/.ssh/id_vps -o StrictHostKeyChecking=yes -o BatchMode=yes ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} "
+            for i in {1..15}; do
+              if curl -s -f http://127.0.0.1:5002/api/health 2>/dev/null; then
+                echo '✅ Serviço GamificaEdu respondendo adequadamente!'
                 exit 0
               fi
-              echo 'Aguardando container subir... tentativa '\$i'/10'
+              echo 'Aguardando container subir... tentativa '\$i'/15'
               sleep 2
             done
             echo '⚠️ Aviso: Container reiniciado, verifique docker logs gamificaedu-web se houver inconsistências.'
+            exit 1
           "

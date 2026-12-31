@@ -83,8 +83,8 @@ DECISION_LOG_KEYS = ("accepted", "modified", "rejected")
 class GeminiChatAdapter:
     """Adaptador dedicado e isolado para a API oficial Google Gemini com rotação de chaves e modelo consistente."""
 
-    MODEL = os.environ.get("GEMINI_SANDBOX_MODEL", "gemini-2.5-flash-lite")
-    PREFERRED_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
+    MODEL = os.environ.get("GEMINI_SANDBOX_MODEL", "gemini-2.5-flash")
+    PREFERRED_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash")
     TEMPERATURE = 0.7
     _resolved_model_cache = None
 
@@ -96,7 +96,11 @@ class GeminiChatAdapter:
 
     @classmethod
     def resolve_api_keys(cls):
-        keys = cls._parse_keys(os.environ.get("GEMINI_API_KEY"))
+        keys = []
+        for env_name in ("GEMINI_API_KEY", "GEMINI_API_KEYS"):
+            for k in cls._parse_keys(os.environ.get(env_name)):
+                if k not in keys:
+                    keys.append(k)
         gemini_col = getattr(User, "gemini_api_key", None)
         if gemini_col is not None:
             admins = User.query.filter(User.role == "admin", gemini_col.isnot(None)).all()
@@ -115,6 +119,9 @@ class GeminiChatAdapter:
     def resolve_model(cls, api_key, preferred_model=None):
         if preferred_model:
             return preferred_model
+        configured_model = (os.environ.get("GEMINI_SANDBOX_MODEL") or "").strip()
+        if configured_model:
+            return configured_model
         if cls._resolved_model_cache:
             return cls._resolved_model_cache
         try:
@@ -185,7 +192,7 @@ class GeminiChatAdapter:
                 last_err = ({"message": "Falha ao comunicar com a API do Gemini. Nenhum turno foi consumido."}, 502)
                 continue
 
-            if resp.status_code in (401, 403, 429) and idx + 1 < len(api_keys):
+            if resp.status_code in (401, 403, 404, 429) and idx + 1 < len(api_keys):
                 current_app.logger.warning(f"[GeminiChatAdapter] HTTP {resp.status_code} na chave #{idx + 1}; tentando próxima chave.")
                 last_err = ({"message": f"Erro da API Gemini (HTTP {resp.status_code}). Nenhum turno foi consumido."}, 502)
                 continue

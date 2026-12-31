@@ -29,7 +29,11 @@ class Config:
     
     SECRET_KEY = os.getenv('SECRET_KEY', 'dev-secret-key-portal-gamificacao')
     JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY', 'dev-jwt-secret-portal-gamificacao')
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=2)
+    try:
+        _jwt_hours = max(1, min(24, int(os.getenv('JWT_ACCESS_TOKEN_HOURS', '4'))))
+    except (TypeError, ValueError):
+        _jwt_hours = 4
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=_jwt_hours)
     UPLOAD_FOLDER = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'uploads/avatars')
     ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif'}
     

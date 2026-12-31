@@ -124,6 +124,63 @@ def auto_upgrade_contact_schema(app):
         except Exception as e:
             print(f"⚠️ [DB AUTO-MIGRATE] Aviso ao sincronizar schema: {e}")
 
+@click.command('sandbox-reset-p0')
+@click.option('--pin', default='104-739', show_default=True, help='PIN individual reservado para pré-teste P0.')
+@click.option('--create-if-missing', is_flag=True, help='Cria o registro de pré-teste P0 se ainda não existir.')
+@with_appcontext
+def sandbox_reset_p0_command(pin, create_if_missing):
+    """
+    Zera com segurança exclusivamente a sessão de pré-teste P0 da Sandbox LLM.
+    Nunca altera registros de participantes reais (P1..Pn).
+    """
+    from app.models import ExperimentParticipantPin
+    from app.services.experiment_sandbox_service import ExperimentSandboxService
+
+    norm_pin = ExperimentSandboxService.normalize_pin(pin)
+    record = ExperimentParticipantPin.query.filter_by(participant_code='P0').first()
+    if not record:
+        record = ExperimentParticipantPin.query.filter_by(pin=norm_pin).first()
+
+    if record and record.participant_code != 'P0':
+        raise click.ClickException(
+            f"Recusado: o PIN informado pertence ao participante '{record.participant_code}', não a 'P0'."
+        )
+
+    if not record:
+        if not create_if_missing:
+            raise click.ClickException(
+                f"Sessão P0 não localizada (PIN {norm_pin}). Use --create-if-missing para criar."
+            )
+        record = ExperimentParticipantPin(
+            pin=norm_pin,
+            participant_code='P0',
+            stratum='pre_teste',
+            name='Pre-Teste SBES (P0)',
+            email='preteste-p0@gamificaedu.local',
+            llm_scenario='A',
+            portal_scenario='B',
+            first_condition='LLM',
+            max_turns=4,
+            turns_used=0,
+            status='ACTIVE',
+            email_sent=False,
+            session_data={},
+        )
+        db.session.add(record)
+        db.session.commit()
+        click.echo(f"OK: Sessão P0 criada e pronta para pré-teste (PIN={record.pin}, turns_used=0, status=ACTIVE).")
+        return
+
+    record.turns_used = 0
+    record.status = 'ACTIVE'
+    record.first_accessed_at = None
+    record.completed_at = None
+    record.session_data = {}
+    db.session.commit()
+    click.echo(f"OK: Sessão P0 resetada com segurança (PIN={record.pin}, turns_used=0, status=ACTIVE).")
+
+
 def init_app(app):
     app.cli.add_command(prune_medals_command)
+    app.cli.add_command(sandbox_reset_p0_command)
     auto_upgrade_contact_schema(app)
