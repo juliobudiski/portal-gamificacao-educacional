@@ -852,17 +852,32 @@ def assign_activity_to_class_service(user, original_activity, class_id, data):
 def delete_expired_drafts(days_old=7):
     """
     Remove rascunhos não modificados há mais de `days_old` dias.
-    Retorna a contagem de quantos foram deletados.
+    Limpa itens da loja vinculados e desvincula medalhas antes da exclusão
+    para evitar ForeignKeyViolation (store_item_activity_id_fkey).
     """
+    from ..models import StoreItem, UserUnlockedMedal
+
     expiration_date = datetime.utcnow() - timedelta(days=days_old)
-    
-    deleted_count = Activity.query.filter(
+
+    expired_drafts = Activity.query.filter(
         Activity.is_draft == True,
         Activity.updated_at < expiration_date
-    ).delete()
-    
+    ).all()
+
+    if not expired_drafts:
+        return 0
+
+    draft_ids = [d.id for d in expired_drafts]
+    StoreItem.query.filter(StoreItem.activity_id.in_(draft_ids)).delete(synchronize_session=False)
+    UserUnlockedMedal.query.filter(UserUnlockedMedal.activity_id.in_(draft_ids)).update(
+        {UserUnlockedMedal.activity_id: None}, synchronize_session=False
+    )
+
+    for draft in expired_drafts:
+        db.session.delete(draft)
+
     db.session.commit()
-    return deleted_count
+    return len(expired_drafts)
 
 def log_activity_event_service(user_id, activity_id, event_type, details=None):
     """

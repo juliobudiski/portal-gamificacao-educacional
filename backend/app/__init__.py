@@ -23,6 +23,10 @@ def _configure_app(app):
     """Encapsula o carregamento das configurações globais."""
     from .config import Config
     app.config.from_object(Config)
+
+    if os.environ.get('TRUST_PROXY_HEADERS', '').strip().lower() in ('1', 'true', 'yes', 'on'):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     
     from .utils.logging import configure_logging
     configure_logging(app)

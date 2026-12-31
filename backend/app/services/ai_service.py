@@ -61,16 +61,17 @@ class AIService:
         @desc Inicializa o serviço de IA.
         Configura a chave de API, a hierarquia de modelos e os parâmetros de geração.
         """
-        self.default_api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        raw_env_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+        self.default_api_key = raw_env_key.replace(";", ",").split(",")[0].strip() or None
         if self.default_api_key:
             genai.configure(api_key=self.default_api_key, transport='rest')
         
         # Lista de prioridade de modelos funcionais e rápidos para evitar timeouts de requisição
         self.MODEL_HIERARCHY = [
-            'models/gemini-3.1-flash-lite', # 1. Ultrarrápido (<1s) e cota livre
-            'models/gemini-2.5-flash',      # 2. Alta fidelidade e raciocínio profundo
-            'models/gemini-flash-latest',   # 3. Fallback estável
-            'models/gemini-2.5-flash-lite'  # 4. Opção adicional rápida
+            'models/gemini-2.5-flash',      # 1. Alta fidelidade, disponível em 100% das chaves
+            'models/gemini-flash-latest',   # 2. Fallback estável
+            'models/gemini-2.5-flash-lite', # 3. Opção adicional rápida
+            'models/gemini-3.1-flash-lite'  # 4. Fallback legado
         ]
         
         # Configurações de geração para a API, buscando respostas em JSON.
@@ -638,7 +639,8 @@ class AIService:
 
         # Se não há chave de API configurada (ex: ambiente de teste hermético ou CI),
         # permite o prosseguimento seguro para não quebrar a suíte de testes.
-        api_key = self.default_api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        raw_key = self.default_api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+        api_key = raw_key.replace(";", ",").split(",")[0].strip() or None
         if not api_key:
             return {"safe": True, "reason": "Moderação via LLM desabilitada (sem API key)", "category": "none"}
 
