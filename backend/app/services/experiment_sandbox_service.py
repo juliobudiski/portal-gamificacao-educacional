@@ -192,9 +192,11 @@ class GeminiChatAdapter:
                 last_err = ({"message": "Falha ao comunicar com a API do Gemini. Nenhum turno foi consumido."}, 502)
                 continue
 
-            if resp.status_code in (401, 403, 404, 429) and idx + 1 < len(api_keys):
+            if resp.status_code in (401, 403, 404, 429, 500, 502, 503, 504) and idx + 1 < len(api_keys):
                 current_app.logger.warning(f"[GeminiChatAdapter] HTTP {resp.status_code} na chave #{idx + 1}; tentando próxima chave.")
                 last_err = ({"message": f"Erro da API Gemini (HTTP {resp.status_code}). Nenhum turno foi consumido."}, 502)
+                if resp.status_code >= 500:
+                    time.sleep(0.5)
                 continue
 
             if resp.status_code != 200:

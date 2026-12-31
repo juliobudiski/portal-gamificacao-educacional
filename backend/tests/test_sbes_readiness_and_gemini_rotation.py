@@ -77,6 +77,43 @@ def test_gemini_adapter_rotates_on_404_and_429_until_success(app, monkeypatch):
         assert res["model"] == "gemini-2.5-flash"
 
 
+def test_gemini_adapter_rotates_on_5xx_transient_errors(app, monkeypatch):
+    with app.app_context():
+        monkeypatch.setenv("GEMINI_API_KEY", "k1")
+        monkeypatch.setenv("GEMINI_API_KEYS", "k1,k2,k3")
+        monkeypatch.setenv("GEMINI_SANDBOX_MODEL", "gemini-2.5-flash")
+
+        seen_keys = []
+        sleeps = []
+        statuses = [503, 502, 200]
+
+        class FakeResp:
+            def __init__(self, code):
+                self.status_code = code
+                self.text = "UNAVAILABLE"
+
+            def json(self):
+                return {
+                    "modelVersion": "gemini-2.5-flash",
+                    "responseId": "resp_5xx_ok",
+                    "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 6, "totalTokenCount": 18},
+                    "candidates": [{"content": {"parts": [{"text": "OK"}]}}],
+                }
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            seen_keys.append(headers["x-goog-api-key"])
+            return FakeResp(statuses.pop(0))
+
+        monkeypatch.setattr("app.services.experiment_sandbox_service.requests.post", fake_post)
+        monkeypatch.setattr("app.services.experiment_sandbox_service.time.sleep", lambda s: sleeps.append(s))
+        res, err, status = GeminiChatAdapter.complete([{"role": "user", "content": "ping"}])
+        assert err is None
+        assert status == 200
+        assert seen_keys == ["k1", "k2", "k3"]
+        assert sleeps == [0.5, 0.5]
+        assert res["model"] == "gemini-2.5-flash"
+
+
 def test_ai_service_extracts_single_key_and_prioritizes_25_flash(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "single-primary,secondary-key;third-key")
     svc = AIService()
